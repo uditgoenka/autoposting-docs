@@ -1,0 +1,431 @@
+---
+title: "Posts"
+sidebarTitle: "Posts"
+description: "Create, manage, schedule, publish, and AI-enhance posts across platforms."
+---
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/posts` | Create a new post |
+| `GET` | `/posts` | List posts |
+| `GET` | `/posts/:postId` | Get a post by ID |
+| `PUT` | `/posts/:postId` | Update a post |
+| `DELETE` | `/posts/:postId` | Delete a post |
+| `PUT` | `/posts/:postId/archive` | Archive a post |
+| `PUT` | `/posts/:postId/unarchive` | Unarchive a post |
+| `PUT` | `/posts/:postId/schedule` | Schedule a post |
+| `POST` | `/posts/:postId/publish` | Publish immediately |
+| `POST` | `/posts/:postId/retry` | Retry a failed post |
+| `POST` | `/posts/:postId/rewrite` | AI rewrite post content |
+| `POST` | `/posts/:postId/score` | AI score post content |
+
+---
+
+## Post Statuses
+
+| Status | Description |
+|--------|-------------|
+| `draft` | Saved but not scheduled |
+| `scheduled` | Queued for future publish |
+| `validating` | Running pre-publish validation |
+| `validated` | Passed validation, ready to publish |
+| `publishing` | Currently being published |
+| `published` | Successfully published to all platforms |
+| `partial` | Published to some platforms but not all |
+| `failed` | Publish failed |
+| `archived` | Moved to archive |
+| `render_pending` | Waiting for media render to complete |
+| `billing_hold` | Held due to billing issue |
+
+---
+
+## Create Post
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/posts \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "brandSlug": "acme-corp",
+    "text": "Exciting news from Acme! 🚀",
+    "platforms": ["x", "linkedin"],
+    "scheduledAt": "2025-02-01T10:00:00Z"
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/posts', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer sess_abc123xyz',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    brandSlug: 'acme-corp',
+    text: 'Exciting news from Acme! 🚀',
+    platforms: ['x', 'linkedin'],
+    scheduledAt: '2025-02-01T10:00:00Z',
+  }),
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+**Request Body**
+
+<ParamField body="brandSlug" type="string" required>
+  Slug of the brand to post from.
+</ParamField>
+
+<ParamField body="text" type="string" required>
+  Post content text.
+</ParamField>
+
+<ParamField body="platforms" type="string[]" required>
+  Target platforms: `x`, `linkedin`, `instagram`, `threads`, `youtube`.
+</ParamField>
+
+<ParamField body="scheduledAt" type="string">
+  ISO 8601 datetime to schedule the post. Omit to save as draft.
+</ParamField>
+
+<ParamField body="media" type="object[]">
+  <Expandable title="Media Object">
+    <ParamField body="url" type="string" required>
+      URL of the media file.
+    </ParamField>
+    <ParamField body="type" type="string" required>
+      Media type: `image` or `video`.
+    </ParamField>
+    <ParamField body="altText" type="string">
+      Alt text for the media (used for accessibility and LinkedIn).
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="thread" type="string[]">
+  Additional tweet content for X threads. Each element is a subsequent tweet in the thread.
+</ParamField>
+
+<ParamField body="source" type="string">
+  Origin source of the post (e.g., `dashboard`, `api`, `agent`).
+</ParamField>
+
+<ParamField body="targetAccountIds" type="object">
+  Map of platform to array of specific account IDs to post from. If omitted, all connected accounts for the brand are used.
+
+  ```json
+  {
+    "x": ["account-id-1"],
+    "linkedin": ["account-id-2"]
+  }
+  ```
+</ParamField>
+
+<ParamField body="instagramOptions" type="object">
+  <Expandable title="Instagram Options">
+    <ParamField body="reel" type="object">
+      <Expandable title="Reel Options">
+        <ParamField body="thumbOffsetMs" type="number">
+          Thumbnail offset in milliseconds.
+        </ParamField>
+        <ParamField body="shareToFeed" type="boolean">
+          Whether to share the reel to the feed. Default: `true`.
+        </ParamField>
+        <ParamField body="coverUrl" type="string">
+          Custom cover image URL.
+        </ParamField>
+        <ParamField body="collaborators" type="string[]">
+          Instagram usernames to tag as collaborators.
+        </ParamField>
+      </Expandable>
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="threadsOptions" type="object">
+  <Expandable title="Threads Options">
+    <ParamField body="replyToId" type="string">
+      Threads post ID to reply to.
+    </ParamField>
+    <ParamField body="replyControl" type="string">
+      Who can reply: `everyone`, `accounts_you_follow`, or `mentioned_only`.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="youtubeOptions" type="object">
+  <Expandable title="YouTube Options">
+    <ParamField body="title" type="string" required>
+      Video title.
+    </ParamField>
+    <ParamField body="description" type="string">
+      Video description.
+    </ParamField>
+    <ParamField body="tags" type="string[]">
+      Video tags.
+    </ParamField>
+    <ParamField body="privacyStatus" type="string">
+      `public`, `private`, or `unlisted`. Default: `public`.
+    </ParamField>
+    <ParamField body="madeForKids" type="boolean">
+      Whether the video is made for kids. Default: `false`.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "post_01HXYZ",
+    "brandSlug": "acme-corp",
+    "text": "Exciting news from Acme! 🚀",
+    "platforms": ["x", "linkedin"],
+    "status": "scheduled",
+    "scheduledAt": "2025-02-01T10:00:00Z",
+    "media": [],
+    "createdAt": "2024-01-01T00:00:00Z",
+    "updatedAt": "2024-01-01T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## List Posts
+
+<CodeGroup>
+```bash cURL
+curl "https://api.autoposting.ai/posts?brandSlug=acme-corp&status=scheduled&limit=20&offset=0" \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const params = new URLSearchParams({
+  brandSlug: 'acme-corp',
+  status: 'scheduled',
+  limit: '20',
+  offset: '0',
+});
+const response = await fetch(`https://api.autoposting.ai/posts?${params}`, {
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+**Query Parameters**
+
+<ParamField query="brandSlug" type="string">
+  Filter posts by brand slug.
+</ParamField>
+
+<ParamField query="status" type="string">
+  Filter by post status (see status table above).
+</ParamField>
+
+<ParamField query="limit" type="number">
+  Number of results per page. Default: `50`, max: `100`.
+</ParamField>
+
+<ParamField query="offset" type="number">
+  Number of items to skip. Default: `0`.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "posts": [
+      {
+        "id": "post_01HXYZ",
+        "brandSlug": "acme-corp",
+        "text": "Exciting news from Acme! 🚀",
+        "platforms": ["x", "linkedin"],
+        "status": "scheduled",
+        "scheduledAt": "2025-02-01T10:00:00Z",
+        "createdAt": "2024-01-01T00:00:00Z"
+      }
+    ],
+    "total": 1
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Get Post
+
+`GET /posts/:postId`
+
+<CodeGroup>
+```bash cURL
+curl https://api.autoposting.ai/posts/post_01HXYZ \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/posts/post_01HXYZ', {
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+---
+
+## Update Post
+
+`PUT /posts/:postId`
+
+Accepts the same body fields as Create Post. Only provided fields are updated.
+
+<Note>
+  Posts in `published` or `publishing` status cannot be updated.
+</Note>
+
+---
+
+## Delete Post
+
+`DELETE /posts/:postId`
+
+<Warning>
+  Deleting a post that is currently `publishing` may result in partial publishing. Delete only `draft`, `scheduled`, `failed`, or `archived` posts.
+</Warning>
+
+---
+
+## Archive / Unarchive
+
+```
+PUT /posts/:postId/archive
+PUT /posts/:postId/unarchive
+```
+
+No request body required. Returns the updated post.
+
+---
+
+## Schedule Post
+
+`PUT /posts/:postId/schedule`
+
+<ParamField body="scheduledAt" type="string" required>
+  ISO 8601 datetime to schedule the post.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "post_01HXYZ",
+    "status": "scheduled",
+    "scheduledAt": "2025-02-01T10:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Publish Immediately
+
+`POST /posts/:postId/publish`
+
+Triggers an immediate publish of the post, bypassing the schedule.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/posts/post_01HXYZ/publish \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+await fetch('https://api.autoposting.ai/posts/post_01HXYZ/publish', {
+  method: 'POST',
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "post_01HXYZ",
+    "status": "publishing"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Retry Failed Post
+
+`POST /posts/:postId/retry`
+
+Re-attempts publishing for a post in `failed` status.
+
+---
+
+## AI Rewrite
+
+`POST /posts/:postId/rewrite`
+
+Uses AI to rewrite the post content. Returns the rewritten text without modifying the original.
+
+<ParamField body="instructions" type="string">
+  Optional instructions to guide the rewrite (e.g., "make it more concise", "add a call to action").
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "rewrittenText": "Big announcement from Acme Corp — we're shipping something huge. Stay tuned.",
+    "original": "Exciting news from Acme! 🚀"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## AI Score
+
+`POST /posts/:postId/score`
+
+Scores the post content across engagement dimensions and returns suggestions.
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "score": 78,
+    "breakdown": {
+      "clarity": 85,
+      "engagement": 70,
+      "callToAction": 80
+    },
+    "suggestions": [
+      "Add a question to invite replies",
+      "Include relevant hashtags for discoverability"
+    ]
+  }
+}
+```
+</ResponseExample>

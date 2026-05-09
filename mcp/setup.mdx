@@ -1,0 +1,204 @@
+---
+title: "MCP Server Setup"
+sidebarTitle: "Setup"
+description: "Connect the social-mcp-server to Claude Code, Cursor, or any MCP-compatible client."
+---
+
+## Prerequisites
+
+- [Bun](https://bun.sh) installed (`bun --version` should succeed)
+- The `social` repository cloned locally
+- A valid API key (run `social init` or generate one in the dashboard)
+- The Autoposting.ai backend running and reachable
+
+---
+
+## Configuration
+
+The server reads credentials from environment variables (preferred) or falls back to `~/.social/config.toml`.
+
+### Environment Variables
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `SOCIAL_API_URL` | Yes | Backend URL, e.g. `http://127.0.0.1:3111` |
+| `SOCIAL_API_KEY` | Yes | API key (`sk_...`) for authentication |
+
+### TOML Fallback
+
+If neither env var is set, the server reads from the same config file used by the CLI:
+
+```toml
+# ~/.social/config.toml
+[org]
+apiKey = "sk_..."
+
+[api]
+url = "http://localhost:3111"
+```
+
+<Tip>
+  Run `social init` once to create this file. Both the CLI and MCP server will share it automatically.
+</Tip>
+
+---
+
+## Client Setup
+
+<Tabs>
+  <Tab title="Claude Code">
+    Add the server to `.claude/settings.json` in your project root (or `~/.claude/settings.json` for global access):
+
+    ```json
+    {
+      "mcpServers": {
+        "social": {
+          "command": "bun",
+          "args": ["run", "/path/to/social/mcp/src/index.ts"],
+          "env": {
+            "SOCIAL_API_URL": "http://127.0.0.1:3111",
+            "SOCIAL_API_KEY": "sk_your_api_key"
+          }
+        }
+      }
+    }
+    ```
+
+    Replace `/path/to/social` with the absolute path to your cloned repository.
+
+    Restart Claude Code after saving. The `social_*` tools will appear in the tool list.
+  </Tab>
+  <Tab title="Cursor">
+    Open **Cursor Settings → MCP** and add a new server entry:
+
+    ```json
+    {
+      "social": {
+        "command": "bun",
+        "args": ["run", "/path/to/social/mcp/src/index.ts"],
+        "env": {
+          "SOCIAL_API_URL": "http://127.0.0.1:3111",
+          "SOCIAL_API_KEY": "sk_your_api_key"
+        }
+      }
+    }
+    ```
+
+    Save and reload the window. The tools will be available in Composer and Agent mode.
+  </Tab>
+  <Tab title="Other MCP Clients">
+    Any client that supports the MCP `2024-11-05` protocol over stdio transport can connect.
+
+    **Command:** `bun`
+
+    **Args:** `["run", "<absolute-path>/mcp/src/index.ts"]`
+
+    **Required env:**
+    - `SOCIAL_API_URL` — backend base URL
+    - `SOCIAL_API_KEY` — API key
+
+    The server speaks standard JSON-RPC over stdin/stdout. No additional configuration is needed beyond the command, args, and env vars above.
+  </Tab>
+</Tabs>
+
+---
+
+## Using the Production API
+
+To connect to `api.autoposting.ai` instead of a local backend, set:
+
+```json
+"env": {
+  "SOCIAL_API_URL": "https://api.autoposting.ai",
+  "SOCIAL_API_KEY": "sk_your_production_api_key"
+}
+```
+
+<Warning>
+  Production API keys have billing implications. Every tool call that creates or mutates data counts against your plan.
+</Warning>
+
+---
+
+## Verify the Connection
+
+After adding the server config, ask the AI assistant:
+
+```
+List my brands using the social MCP tools.
+```
+
+The assistant should call `social_list_brands` and return your brands. If it reports the backend is unreachable, check:
+
+1. `SOCIAL_API_URL` points to a running backend
+2. `SOCIAL_API_KEY` is a valid, non-expired key
+3. The path in `args` is the correct absolute path to `mcp/src/index.ts`
+
+---
+
+## Development and Testing
+
+<Steps>
+  <Step title="Install dependencies">
+    ```bash
+    cd mcp
+    bun install
+    ```
+  </Step>
+  <Step title="Run the server directly">
+    ```bash
+    bun run dev
+    ```
+    This starts the server and listens on stdin. You can send raw JSON-RPC messages to test it.
+  </Step>
+  <Step title="Run the integration tests">
+    ```bash
+    bun run test
+    ```
+    Tests spawn the real server as a subprocess and verify the handshake, tool list (exactly 25 tools), and error handling for an unreachable backend.
+  </Step>
+  <Step title="Type-check and lint">
+    ```bash
+    bun run typecheck
+    bun run lint
+    ```
+  </Step>
+</Steps>
+
+### Build for distribution
+
+```bash
+bun run build
+# Output: dist/
+```
+
+---
+
+## Source Structure
+
+```
+mcp/
+  src/
+    index.ts              # Entry point — registers all 25 tools
+    lib/
+      api-client.ts       # HTTP client (x-api-key auth)
+      config.ts           # Env var + TOML config loader
+      errors.ts           # Status 0 → actionable error message
+      format.ts           # McpTextResponse formatter
+    schemas/
+      auth.ts             # Zod schemas for auth tools
+      brands.ts           # Zod schemas for brand tools
+      common.ts           # Shared pagination / filter schemas
+      orgs.ts             # Zod schemas for org tools
+      posts.ts            # Zod schemas for post tools
+      tokens.ts           # Zod schemas for token tools
+    tools/
+      auth.ts             # social_auth_status, social_store_token
+      brands.ts           # social_list_brands, social_create_brand, …
+      orgs.ts             # Org management tools
+      posts.ts            # social_create_post, social_publish_post, …
+      tokens.ts           # Token list / refresh / revoke tools
+      workflow.ts         # social_status, social_get_tracker
+    test/
+      integration.test.ts # Stdio end-to-end integration tests
+```

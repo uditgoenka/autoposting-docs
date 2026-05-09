@@ -1,0 +1,408 @@
+---
+title: "CLI Command Reference"
+sidebarTitle: "Commands"
+description: "Complete reference for all social CLI commands with flags, examples, and expected output."
+---
+
+## `social init`
+
+Interactive setup wizard. Creates a user account, organization, and API key, then saves config to `~/.social/config.toml`.
+
+```bash
+social init [--api-url <url>]
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--api-url` | `http://localhost:3111` | Backend API base URL |
+
+**Example:**
+
+```bash
+social init --api-url https://api.autoposting.ai
+# Prompts: org name, email, password
+# Saves: ~/.social/config.toml
+```
+
+---
+
+## `social status`
+
+Quick organization overview: org info, brand count, and post counts by status.
+
+```bash
+social status
+```
+
+**Example output:**
+
+```
+Organization: Acme Inc (acme-inc)
+Brands: 3
+Posts:
+  draft       5
+  published  42
+  scheduled   2
+  failed      1
+```
+
+---
+
+## `social auth`
+
+Manage OAuth connections for social media platforms.
+
+### `social auth connect <platform>`
+
+Start an OAuth 2.0 flow for the specified platform. Opens a browser window and starts a local callback server on port `4242`.
+
+```bash
+social auth connect <platform> --brand <slug> [options]
+```
+
+| Flag | Required | Description |
+|------|----------|-------------|
+| `--brand <slug>` | Yes | Brand to associate the token with |
+| `--account-type <type>` | LinkedIn only | `personal` or `organization` |
+| `--org-id <id>` | LinkedIn org only | LinkedIn organization ID |
+
+<Tabs>
+  <Tab title="X (Twitter)">
+    ```bash
+    social auth connect x --brand my-brand
+    ```
+    Uses PKCE (`code_verifier` / `code_challenge`). Callback served over plain HTTP.
+  </Tab>
+  <Tab title="LinkedIn">
+    ```bash
+    # Personal account
+    social auth connect linkedin --brand my-brand --account-type personal
+
+    # Organization page
+    social auth connect linkedin --brand my-brand --account-type organization --org-id 12345
+    ```
+    Omit `--org-id` to trigger an interactive org picker that auto-discovers your pages.
+  </Tab>
+  <Tab title="YouTube">
+    ```bash
+    social auth connect youtube --brand my-brand
+    ```
+    Forces `prompt=consent` to always obtain a fresh refresh token. Auto-discovers your channel ID and name.
+  </Tab>
+  <Tab title="Instagram">
+    ```bash
+    social auth connect instagram --brand my-brand
+    ```
+    Requires HTTPS callback (Meta restriction). The CLI auto-generates a self-signed TLS certificate. Upgrades to a 60-day long-lived token automatically.
+  </Tab>
+  <Tab title="Threads">
+    ```bash
+    social auth connect threads --brand my-brand
+    ```
+    Requires HTTPS callback. Uses `th_exchange_token` to obtain a long-lived token.
+  </Tab>
+</Tabs>
+
+<Note>
+  Instagram and Threads reject `http://localhost` redirect URIs. The CLI auto-generates a self-signed certificate for the local callback server when connecting these platforms.
+</Note>
+
+### `social auth status`
+
+Show OAuth connection status for all platforms across all brands.
+
+```bash
+social auth status [--brand <slug>] [--format table|json|csv]
+```
+
+**Example output:**
+
+```
+Brand       Platform    Status     Connected At
+my-brand    x           connected  2026-04-01
+my-brand    linkedin    connected  2026-04-01
+my-brand    instagram   expired    2025-12-01
+```
+
+### `social auth seed <platform>`
+
+Directly inject OAuth tokens without running a browser flow. Useful for CI environments or token migration.
+
+```bash
+social auth seed <platform> --brand <slug> --access-token <token> [--refresh-token <token>]
+```
+
+---
+
+## `social brand`
+
+Manage brands within your organization.
+
+### `social brand add <name>`
+
+Create a new brand. The slug is auto-derived from the name.
+
+```bash
+social brand add "My Brand"
+```
+
+**Example output:**
+
+```
+Brand created: my-brand
+```
+
+### `social brand list`
+
+List all brands.
+
+```bash
+social brand list [--format table|json|csv]
+```
+
+**Example output:**
+
+```
+Slug        Name          Posts
+my-brand    My Brand      12
+acme        Acme Corp     47
+```
+
+### `social brand show <slug>`
+
+Show full brand details as JSON.
+
+```bash
+social brand show my-brand
+```
+
+### `social brand rm <slug>`
+
+Remove a brand. This action is irreversible.
+
+```bash
+social brand rm my-brand
+```
+
+<Warning>
+  Removing a brand also removes all associated platform tokens. Posts linked to the brand are not automatically deleted.
+</Warning>
+
+---
+
+## `social post`
+
+Create, manage, and publish posts.
+
+### `social post create`
+
+Create a new post with text, target platforms, optional media, and an optional schedule.
+
+```bash
+social post create [options]
+```
+
+**Core options:**
+
+| Flag | Description |
+|------|-------------|
+| `--brand <slug>` | Brand to post under (required) |
+| `--text <text>` | Post copy |
+| `--platforms <list>` | Comma-separated platform list: `x,linkedin,instagram,threads,youtube` |
+| `--media <url>` | Media URL to attach |
+| `--media-type <type>` | `image`, `video`, or `gif` |
+| `--media-alt-text <text>` | Accessibility alt text for the media |
+| `--schedule <iso8601>` | ISO 8601 datetime to schedule the post |
+
+**Instagram Reel options:**
+
+| Flag | Description |
+|------|-------------|
+| `--reel-thumb-offset-ms <ms>` | Thumbnail timestamp offset in milliseconds |
+| `--reel-share-to-feed` | Share the reel to the main feed |
+| `--reel-cover-url <url>` | Custom cover image URL |
+| `--reel-collaborators <list>` | Comma-separated collaborator usernames |
+
+**Threads options:**
+
+| Flag | Description |
+|------|-------------|
+| `--reply-to <threadId>` | Reply to an existing thread ID |
+| `--reply-control <value>` | `everyone`, `accounts_you_follow`, or `mentioned_only` |
+
+**YouTube options:**
+
+| Flag | Description |
+|------|-------------|
+| `--youtube-title <title>` | Video title |
+| `--youtube-description <desc>` | Video description |
+| `--youtube-tags <tags>` | Comma-separated tags |
+| `--youtube-privacy <level>` | `public`, `private`, or `unlisted` |
+| `--youtube-made-for-kids` | Flag as made for kids |
+| `--youtube-category <id>` | YouTube category ID |
+
+**Example:**
+
+```bash
+social post create \
+  --brand my-brand \
+  --text "Announcing our new product launch!" \
+  --platforms x,linkedin,instagram \
+  --media https://cdn.example.com/launch.jpg \
+  --media-type image \
+  --media-alt-text "Product launch banner" \
+  --schedule "2026-06-15T09:00:00Z"
+```
+
+### `social post list`
+
+List posts with optional filters.
+
+```bash
+social post list [--brand <slug>] [--status <status>] [--format table|json|csv]
+```
+
+| Flag | Description |
+|------|-------------|
+| `--brand <slug>` | Filter by brand |
+| `--status <status>` | Filter by status: `draft`, `scheduled`, `published`, `failed`, etc. |
+
+**Example output:**
+
+```
+ID          Brand      Status     Platforms           Created
+abc123      my-brand   draft      x, linkedin         2026-05-01
+def456      my-brand   published  x, linkedin, ig     2026-04-28
+```
+
+### `social post show <id>`
+
+Show full post details including platform-specific publish results.
+
+```bash
+social post show abc123
+```
+
+### `social post publish <id>`
+
+Immediately publish a draft post.
+
+```bash
+social post publish abc123
+```
+
+### `social post delete <id>`
+
+Delete a draft post. Only draft posts can be deleted.
+
+```bash
+social post delete abc123
+```
+
+### `social post retry <id>`
+
+Retry a failed post. Optionally specify which platforms to retry.
+
+```bash
+social post retry abc123 [--platforms x,linkedin]
+```
+
+### `social post schedule <id>`
+
+Schedule a post for a future datetime, or cancel an existing schedule.
+
+```bash
+# Schedule
+social post schedule abc123 --time "2026-06-20T10:00:00Z"
+
+# Cancel schedule (revert to draft)
+social post schedule abc123 --cancel
+```
+
+---
+
+## `social tracker`
+
+Generate a markdown tracker document listing all posts for a brand with their statuses.
+
+```bash
+social tracker --brand <slug> [--save]
+```
+
+| Flag | Description |
+|------|-------------|
+| `--brand <slug>` | Brand to generate tracker for (required) |
+| `--save` | Save to `social-media/<brand>/tracker.md` instead of printing to stdout |
+
+**Example:**
+
+```bash
+# Print to stdout
+social tracker --brand my-brand
+
+# Save to file
+social tracker --brand my-brand --save
+# Writes: social-media/my-brand/tracker.md
+```
+
+---
+
+## `social serve`
+
+Start the local Motia backend server. Spawns `iii -c iii-config.yaml` in the `backend/` directory with graceful `SIGINT`/`SIGTERM` shutdown.
+
+```bash
+social serve
+```
+
+<Note>
+  This command is intended for local development. The backend must be configured separately before running.
+</Note>
+
+---
+
+## Common Workflows
+
+### First-time setup and first post
+
+```bash
+# 1. Install and initialize
+cd cli && bun install
+social init --api-url https://api.autoposting.ai
+
+# 2. Create a brand
+social brand add "My Company"
+
+# 3. Connect platforms
+social auth connect x --brand my-company
+social auth connect linkedin --brand my-company --account-type personal
+
+# 4. Check connection status
+social auth status
+
+# 5. Create and publish a post
+social post create \
+  --brand my-company \
+  --text "Hello world from Autoposting.ai!" \
+  --platforms x,linkedin
+
+social post publish <post-id>
+```
+
+### Schedule a batch of posts
+
+```bash
+social post create --brand my-brand --text "Monday update" --platforms x --schedule "2026-06-16T09:00:00Z"
+social post create --brand my-brand --text "Wednesday tip" --platforms x,linkedin --schedule "2026-06-18T09:00:00Z"
+social post create --brand my-brand --text "Friday recap" --platforms x,linkedin,instagram --schedule "2026-06-20T09:00:00Z"
+
+# Review scheduled posts
+social post list --status scheduled --format table
+```
+
+### Generate a content tracker
+
+```bash
+social tracker --brand my-brand --save
+# Open social-media/my-brand/tracker.md in your editor
+```

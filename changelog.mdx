@@ -1,0 +1,226 @@
+---
+title: "Changelog"
+sidebarTitle: "Changelog"
+description: "Recent updates, new features, and fixes to the Autoposting platform and API."
+---
+
+<Update label="May 2026" description="v2.6 — MCP OAuth 2.1, CORS for Claude.ai, billing enforcement">
+
+## MCP OAuth 2.1 + Streamable HTTP
+
+The MCP server now implements full **OAuth 2.1** authorization with PKCE, enabling Claude.ai and other OAuth-capable MCP clients to authenticate directly without manual API key setup.
+
+**What's new:**
+- `GET /.well-known/oauth-authorization-server` — RFC 8414 metadata endpoint
+- `POST /mcp/register` — RFC 7591 dynamic client registration
+- `GET /mcp/authorize` — consent page for user-facing OAuth flows
+- `POST /mcp/token` — PKCE token exchange (authorization code + refresh)
+- Streamable HTTP transport (MCP spec 2025-03-26) replacing SSE
+- `initialize` call is now auth-free; all tool calls require Bearer token
+- New `subscribe` tool for in-MCP credit purchases
+
+**CORS origins added:** `claude.ai`, `*.claude.ai` to support Claude.ai direct connectivity.
+
+## Billing Enforcement Hardening
+
+Added `checkBillingStatus` guard to 14 previously unguarded endpoints across posts, clips, carousels, and agents. Suspended organizations now receive `403` with `billing_suspended` error code on all content-creation routes.
+
+## Auth: Preferred Org Resolution
+
+`resolveOrCreateOrg` now prefers organizations with active subscriptions when a user belongs to multiple orgs — preventing silent fallback to free-tier orgs during token exchange.
+
+## Platform OAuth: Auto-Expire on Meta Error 190
+
+OAuth tokens that receive Meta error code `190` (token expired/invalid) are now automatically marked as expired and an audit event is emitted. Previously these required manual intervention.
+
+</Update>
+
+<Update label="April 2026" description="v2.5 — Agents v2, Knowledge Base GraphRAG, SigNoz observability">
+
+## AI Agents v2
+
+Rebuilt agents layer with full LangChain integration and GraphRAG knowledge graphs via FalkorDB.
+
+**Changes:**
+- Agents can now be scoped to a specific knowledge base for grounded content generation
+- Run history and output listing endpoints added (`GET /agents/:id/runs`, `GET /agents/:id/outputs`)
+- Agent stats endpoint for monitoring idea generation volume
+- Toggle on/off without deleting agent configuration
+- Improved run dispatch with async queue-based execution
+
+## Knowledge Base: GraphRAG Search
+
+Knowledge base search upgraded from vector similarity to **GraphRAG** — combining graph traversal with dense retrieval for more contextually accurate results.
+
+**New endpoints:**
+- `GET /kb/:id/graph` — visualize document relationships as a graph
+- `POST /kb/:id/search` — semantic + graph-augmented search
+- `POST /kb/:id/ideas` — generate content ideas grounded in KB documents
+- `POST /kb/:id/enrich` — enrich a draft post with KB context
+
+## SigNoz Observability
+
+Deployed single-service SigNoz instance on Railway with 365-day log retention target.
+
+- Canonical `audit.event` log contract for all security-relevant actions
+- Google Chat alert relay for P0/P1 incidents
+- Browser-forwarded trace correlation
+- Duplicate event prevention via idempotency keys
+
+## Startup Log Throttling
+
+Reduced startup log burst from ~800 to under 500 logs/second to stay within Railway's ingestion limits. Lazy-loaded non-critical module initializers.
+
+</Update>
+
+<Update label="March 2026" description="v2.4 — Carousel AI design, Clip editor layouts, YouTube publishing">
+
+## AI Carousel Designer
+
+New chat-based design refinement interface for carousels.
+
+- `POST /carousels/:id/generate-design` — AI-generated layout from text prompt
+- `POST /carousels/:id/refine` — iterative design chat with Claude/Grok
+- Asset upload endpoint with Cloudflare R2 presigned URLs
+- Direct publish to LinkedIn and Instagram from carousel editor
+
+## Clip Editor: Multi-Layout Compositions
+
+Video clip editor now supports multiple output layout compositions:
+
+- **Speaker focus** — single speaker, full frame with dynamic crop
+- **Split screen** — side-by-side layout for two-person interviews
+- **Picture-in-picture** — main content with speaker inset
+- Face tracking improvements: bounding box stability across fast-moving subjects
+
+## YouTube Publishing
+
+Full YouTube video publishing support added:
+
+- Title, description, tags, privacy (`public` / `private` / `unlisted`)
+- Made-for-kids flag
+- YouTube category ID
+- Auto-discovery of channel ID and channel name during OAuth connect
+
+## Webhook System
+
+Launched webhook infrastructure for real-time event notifications.
+
+**Supported events:**
+- `post.published` — post successfully published to all platforms
+- `post.failed` — one or more platforms returned an error
+- `post.scheduled` — post queued for future publish
+- `clip.completed` — clip render job finished
+- `clip.failed` — clip render job failed
+
+HMAC-SHA256 request signing with `X-Autoposting-Signature` header.
+
+</Update>
+
+<Update label="February 2026" description="v2.3 — Team RBAC, CLI v1.0, multi-brand workspaces">
+
+## Team Collaboration with RBAC
+
+Full role-based access control for organization teams powered by **Cerbos** policy engine.
+
+**Roles:** Owner, Admin, Editor, Contributor, Viewer
+
+| Role | Brands | Posts | Members | Billing |
+|------|--------|-------|---------|---------|
+| Owner | Full | Full | Full | Full |
+| Admin | Full | Full | Invite/remove | View |
+| Editor | Read | Create/edit/publish | — | — |
+| Contributor | Read | Create/edit drafts | — | — |
+| Viewer | Read | Read | — | — |
+
+- Team invitation flow with email + shareable join link
+- Public invitation info endpoint (no auth required for invite preview)
+- Workspace deletion with confirmation flow (initiate / confirm / cancel / status)
+
+## CLI v1.0 — General Availability
+
+The `social` CLI reaches stable 1.0 with full feature parity for post management.
+
+**Highlights:**
+- `social init` — interactive setup wizard (account + org + API key in one command)
+- `social auth connect <platform>` — per-platform OAuth with local HTTPS callback server for Meta platforms
+- `social tracker` — generate markdown content tracker per brand
+- `--format table|json|csv` on all list commands
+- TOML config at `~/.social/config.toml` with `0o600` permissions
+
+## Multi-Brand Workspaces
+
+Organizations can now manage unlimited brands under one workspace. Brand reordering via drag-and-drop in dashboard synced to `POST /brands/reorder`.
+
+</Update>
+
+<Update label="January 2026" description="v2.2 — Credit billing, DodoPayments, 3-day free trial">
+
+## Credit-Based Billing via DodoPayments
+
+Replaced flat-rate billing with a credit system for compute-heavy operations.
+
+- Mixed checkout: `$1` setup fee + subscription (setup fee auto-refunded within 24h)
+- Credit bundles purchasable separately for clip rendering and AI generation
+- `GET /billing/status` — returns current plan, trial state, credit balance, and suspension status
+- `GET /billing/credits` — detailed credit usage summary by operation type
+- 3-day free trial on all plans — no credit card required at signup
+- `402 Insufficient Credits` error code for operations blocked by credit exhaustion
+
+**Plans:** Starter, Pro, Unlimited — all include AI clips and carousels.
+
+## Cron Infrastructure
+
+18 cron jobs managing scheduled posts, token refresh, billing reconciliation, and email journeys:
+
+- Scheduled post dispatch with timezone support
+- Expired OAuth token cleanup
+- Credit usage summaries emailed weekly
+- 13 email journey lifecycle events (welcome, trial expiry, reengagement)
+
+</Update>
+
+<Update label="December 2025" description="v2.1 — Video clips, scene detection, face tracking">
+
+## Video Clip Editor — Beta
+
+AI-powered video clipping from long-form content.
+
+- Multipart upload for large video files (chunked with presigned URLs)
+- URL import from public video sources
+- AI scene detection via 60db STT (speech-to-text transcription)
+- Face detection and tracking for speaker-focused clips
+- AI-generated clip candidates with titles and timestamps
+- Remotion-based render pipeline with FFmpeg post-processing
+- Render dispatch via internal queue with webhook callback on completion
+
+**Billing:** Clip rendering consumes credits. Credit cost scales with video duration.
+
+## S3-Compatible Media Storage
+
+All media (images, videos, thumbnails) now stored in Cloudflare R2 with presigned URL generation.
+
+- `POST /media/presign` — generate upload URL
+- `POST /media/multipart/init` — initiate multipart upload
+- `POST /media/multipart/complete` — finalize multipart upload
+- 7-day signed URL expiry for download links
+
+</Update>
+
+<Update label="November 2025" description="v2.0 — Platform launch, X/LinkedIn/Instagram/Threads">
+
+## Platform Launch
+
+Initial public release of Autoposting.ai.
+
+**Day-one features:**
+- Post scheduling and publishing to X, LinkedIn, Instagram, and Threads
+- Brand management with slug-based routing
+- OAuth 2.0 connect flows for all four platforms
+- Draft → publish workflow with per-platform result tracking
+- better-auth session management with email verification
+- Password reset and email notification via Resend
+- `GET /health` liveness probe
+- MongoDB Atlas storage with 39 Mongoose models
+
+</Update>

@@ -1,0 +1,124 @@
+---
+title: "CLI Overview"
+sidebarTitle: "Overview"
+description: "The social CLI provides headless access to the Autoposting.ai platform: manage brands, create and publish posts, connect social accounts via OAuth, and generate content trackers."
+---
+
+## What is the social CLI?
+
+The `social` CLI is a TypeScript command-line tool built on the [Bun](https://bun.sh) runtime. It wraps the Autoposting.ai REST API, giving you programmatic control over every major platform operation directly from your terminal or CI pipeline.
+
+<CardGroup cols={2}>
+  <Card title="Manage Brands" icon="tag">
+    Create, list, inspect, and delete brands that group your social media accounts.
+  </Card>
+  <Card title="Publish Posts" icon="paper-plane">
+    Draft, schedule, publish, and retry posts across X, LinkedIn, YouTube, Instagram, and Threads.
+  </Card>
+  <Card title="Connect Accounts" icon="link">
+    Run per-platform OAuth 2.0 flows to link social media accounts to your brands.
+  </Card>
+  <Card title="Track Content" icon="chart-bar">
+    Generate markdown tracker documents that surface the status of every post for a brand.
+  </Card>
+</CardGroup>
+
+---
+
+## Architecture
+
+```
+social CLI (Bun)
+     │
+     │  HTTP (x-api-key header, 30 s timeout)
+     ▼
+Autoposting.ai Backend  (:3111 local | api.autoposting.ai)
+     │
+     ├── X / Twitter
+     ├── LinkedIn
+     ├── YouTube
+     ├── Instagram
+     └── Threads
+```
+
+Every command communicates with the backend REST API. Authentication is handled via an API key stored in `~/.social/config.toml`, sent on every request as the `x-api-key` header.
+
+---
+
+## Supported Platforms
+
+| Identifier | Platform |
+|------------|----------|
+| `x` | X (Twitter) |
+| `linkedin` | LinkedIn |
+| `youtube` | YouTube |
+| `instagram` | Instagram |
+| `threads` | Threads |
+
+---
+
+## Command Summary
+
+| Command | Description |
+|---------|-------------|
+| `social init` | Interactive setup wizard — signup, org, and API key |
+| `social auth connect <platform>` | OAuth 2.0 flow for a social platform |
+| `social auth status` | Show connection status for all platforms |
+| `social auth seed <platform>` | Directly inject OAuth tokens |
+| `social brand add <name>` | Create a new brand |
+| `social brand list` | List all brands |
+| `social brand show <slug>` | Show brand details |
+| `social brand rm <slug>` | Remove a brand |
+| `social post create` | Create a post with text, platforms, and media |
+| `social post list` | List posts (filterable by brand and status) |
+| `social post show <id>` | Show full post details |
+| `social post publish <id>` | Publish a draft post immediately |
+| `social post delete <id>` | Delete a draft post |
+| `social post retry <id>` | Retry a failed post |
+| `social post schedule <id>` | Schedule or cancel scheduling for a post |
+| `social status` | Organization overview: brands and post counts |
+| `social tracker` | Generate a markdown tracker for a brand's posts |
+| `social serve` | Start the local backend server |
+
+---
+
+## Output Formats
+
+Commands that return lists support the `--format` flag:
+
+| Value | Description |
+|-------|-------------|
+| `table` | Formatted ASCII table (default) |
+| `json` | Raw JSON output |
+| `csv` | Comma-separated values |
+
+```bash
+social post list --brand my-brand --format json
+social brand list --format csv
+```
+
+---
+
+## Source Structure
+
+```
+cli/
+  src/
+    commands/
+      auth.ts           # OAuth connect / status / seed
+      brand.ts          # Brand CRUD (add / list / show / rm)
+      init.ts           # Interactive setup wizard
+      post.ts           # Post CRUD + publish / retry / schedule
+      serve.ts          # Backend server launcher
+      status.ts         # Org overview
+      tracker.ts        # Markdown tracker generator
+    lib/
+      api-client.ts     # HTTP client (x-api-key auth, 30 s timeout)
+      auth-server.ts    # Local OAuth callback server (HTTP / HTTPS on :4242)
+      config.ts         # Load / save TOML config from ~/.social/config.toml
+      crypto.ts         # PKCE code verifier / challenge generation
+      output.ts         # Table / JSON / CSV formatter
+      platform-oauth-config.ts  # OAuth URLs, scopes, env var names per platform
+      tracker-renderer.ts       # Markdown tracker renderer
+    types.ts            # Platform, CliConfig, PostData, BrandData, …
+```

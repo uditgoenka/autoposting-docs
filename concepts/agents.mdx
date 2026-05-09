@@ -1,0 +1,312 @@
+---
+title: "AI Agents"
+sidebarTitle: "AI Agents"
+description: "Autonomous agents that generate content ideas and draft posts on a schedule — powered by your knowledge base, brand guidelines, and a GraphRAG reasoning pipeline."
+icon: "robot"
+---
+
+## Overview
+
+**AI Agents** are scheduled workers that autonomously generate social media content ideas — and optionally publish them — based on your [knowledge base](/concepts/knowledge-base), brand guidelines, and custom instructions. Configure an agent once; it runs on your chosen schedule without further intervention.
+
+Two agent types exist:
+
+| Type | What it does |
+|------|-------------|
+| `publish` | Generates content ideas and creates post drafts (or publishes immediately if `autoPublish: true`) |
+| `research` | Generates ideas only — no posts are created; results appear in the Ideas feed |
+
+Agents belong to a [brand](/concepts/brands) and run within an organization's credit budget.
+
+---
+
+## What Agents Do
+
+Each agent run executes the following pipeline:
+
+```
+Agent scheduler (every minute)
+  │  polls agents where nextRunAt ≤ now
+  ▼
+Agents service (Service 2)
+  │
+  ├─► Load KB documents from MongoDB
+  ├─► Query FalkorDB knowledge graph (vector similarity + graph traversal)
+  ├─► Assemble context prompt
+  └─► LLM cascade: Gemini (primary, 30s timeout) → OpenRouter (fallback)
+          │
+          ▼
+     Structured idea output
+     { title, hook, angle, targetPlatform, viralityScore, citations }
+          │
+          ▼
+  Back to backend (Service 1)
+  ├─► Persist GeneratedIdea records
+  ├─► If type=publish: create Post drafts (or publish immediately)
+  ├─► Track token usage + deduct credits
+  └─► Send email notification (if notifyEmail: true)
+```
+
+### Content sources
+
+| Source | Description |
+|--------|-------------|
+| `kb` | Ideas grounded in your knowledge base documents |
+| `news` | Ideas anchored to trending web content (24–48h window) |
+| `both` | Combines KB grounding with news relevance signals |
+
+---
+
+## Agent Configuration
+
+### Create an agent
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/agents \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Weekly LinkedIn Thought Leadership",
+    "type": "publish",
+    "brandId": "brand_id",
+    "kbId": "kb_id",
+    "frequency": "weekly",
+    "weekday": "mon",
+    "time": "09:00",
+    "timezone": "America/New_York",
+    "platforms": ["linkedin"],
+    "contentSource": "kb",
+    "postsPerRun": 3,
+    "autoPublish": false,
+    "prompt": "Write insightful posts about AI trends in B2B SaaS, using a thought-leader tone. Cite specific statistics from the knowledge base.",
+    "notifyEmail": true
+  }'
+```
+
+```typescript TypeScript
+const res = await fetch("https://api.autoposting.ai/agents", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    name: "Weekly LinkedIn Thought Leadership",
+    type: "publish",
+    brandId: "brand_id",
+    kbId: "kb_id",
+    frequency: "weekly",
+    weekday: "mon",
+    time: "09:00",
+    timezone: "America/New_York",
+    platforms: ["linkedin"],
+    contentSource: "kb",
+    postsPerRun: 3,
+    autoPublish: false,
+    prompt: "Write insightful posts about AI trends in B2B SaaS...",
+    notifyEmail: true,
+  }),
+});
+const { data } = await res.json();
+```
+</CodeGroup>
+
+### Agent fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Agent display name (4–50 chars) |
+| `type` | `publish` \| `research` | Whether to create posts or ideas only |
+| `brandId` | string | Target brand (required for `publish` type) |
+| `kbId` | string | Knowledge base to ground content generation |
+| `frequency` | `manual` \| `daily` \| `weekly` | Run schedule |
+| `time` | string | Start time in `HH:MM` 24h format |
+| `timeEnd` | string | End time window in `HH:MM` 24h format |
+| `weekday` | `mon`–`sun` | Day of the week (weekly agents only) |
+| `timezone` | string | IANA timezone for schedule evaluation |
+| `contentSource` | `kb` \| `news` \| `both` | Where ideas are sourced from |
+| `postsPerRun` | number | Ideas/posts to generate per run (1–50) |
+| `autoPublish` | boolean | Publish immediately vs. create as draft |
+| `prompt` | string | Custom instructions (20–1,000 chars) |
+| `writingStyle` | string | Writing style guide (up to 4,000 chars) |
+| `notifyEmail` | boolean | Email notification after each run |
+
+### Tone presets
+
+Agents support named tone presets for consistent voice:
+
+`concise` · `playful` · `professional` · `thought-leader` · `casual` · `storyteller` · `breaking-news` · `controversial` · `product-launch` · `educational` · `inspirational` · `satirical`
+
+### Per-account overrides
+
+Each account connected to a `publish` agent can have its own configuration overrides — different prompt addendum, tone, length, hashtag mode, or even a different KB:
+
+```json
+{
+  "overrides": {
+    "account_id_123": {
+      "promptAddendum": "Focus on short-form hooks for X.",
+      "tone": "casual",
+      "length": "short",
+      "hashtagMode": "auto",
+      "kbId": "alternative_kb_id"
+    }
+  }
+}
+```
+
+---
+
+## Enable, Disable, and Manual Trigger
+
+### Enable / disable
+
+```bash
+# Enable (resume) agent
+curl -X PATCH https://api.autoposting.ai/agents/:id/toggle \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "status": "running" }'
+
+# Disable (pause) agent
+curl -X PATCH https://api.autoposting.ai/agents/:id/toggle \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "status": "paused" }'
+```
+
+<Warning>
+  When an organization's subscription is suspended, all `running` agents are automatically paused. They resume when billing is restored — the scheduler detects the status change within one minute.
+</Warning>
+
+### Manual trigger
+
+Run an agent immediately regardless of its schedule:
+
+```bash
+curl -X POST https://api.autoposting.ai/agents/:id/run-now \
+  -H "Authorization: Bearer <token>"
+```
+
+Manual runs are idempotent within a one-minute bucket — duplicate triggers within the same minute are deduplicated via `idempotencyKey`.
+
+---
+
+## Agent Runs and Outputs
+
+Each execution produces an `AgentRun` record with per-artifact results:
+
+```json
+{
+  "_id": "run_id",
+  "agentId": "agent_id",
+  "status": "succeeded",
+  "trigger": "scheduled",
+  "startedAt": "2025-06-15T09:00:01Z",
+  "finishedAt": "2025-06-15T09:00:18Z",
+  "postsRequested": 3,
+  "postsCreated": 3,
+  "artifacts": [
+    {
+      "platform": "linkedin",
+      "postId": "post_id_1",
+      "ideaId": "idea_id_1",
+      "status": "succeeded"
+    }
+  ]
+}
+```
+
+### Run statuses
+
+| Status | Description |
+|--------|-------------|
+| `pending` | Run queued, not yet started |
+| `running` | LLM pipeline executing |
+| `succeeded` | All requested posts/ideas created |
+| `partial` | Some artifacts succeeded, some failed |
+| `failed` | All artifacts failed |
+
+Retrieve run history:
+
+```bash
+curl https://api.autoposting.ai/agents/:id/runs \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+## Statistics
+
+The agent stats endpoint returns aggregate metrics across all runs:
+
+```bash
+curl https://api.autoposting.ai/agents/:id/stats \
+  -H "Authorization: Bearer <token>"
+```
+
+Returns: total runs, succeeded runs, posts created, average posts per run, last run time, and next scheduled run time.
+
+---
+
+## LLM Resilience
+
+The agents service uses a cascade strategy to stay available during provider outages:
+
+1. **Gemini** (primary) via `GOOGLE_AI_API_KEY` — 30-second timeout
+2. **OpenRouter** (fallback) — activated on Gemini timeout or structured-output failure
+
+If the structured `IdeaSet` output fails, the service retries with JSON text parsing. If all model attempts fail but KB chunks were retrieved, the service returns **deterministic KB-grounded fallback ideas** marked with `degraded: true`. The backend refunds the credit rather than returning a generic error.
+
+<Note>
+  Fallback ideas marked `degraded: true` are persisted normally in the Ideas feed. You can still use them as starting points — they are grounded in your KB content, just not LLM-refined.
+</Note>
+
+---
+
+## Credit Usage
+
+Credits are consumed per agent run based on the number of ideas generated and the LLM tokens used. Credit deduction happens after successful idea generation. If an org lacks sufficient credits, the run is blocked at the billing gate and an error is returned.
+
+Billing is checked at:
+- `create-agent` (agent creation)
+- `run-now-agent` (manual trigger)
+- `update-agent` (configuration changes)
+- Each scheduled run via the agent scheduler
+
+---
+
+## API Reference
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/agents` | Create an agent |
+| `GET` | `/agents` | List agents for the org |
+| `GET` | `/agents/:id` | Get a single agent |
+| `PATCH` | `/agents/:id` | Update agent configuration |
+| `DELETE` | `/agents/:id` | Delete an agent |
+| `PATCH` | `/agents/:id/toggle` | Enable or disable an agent |
+| `POST` | `/agents/:id/run-now` | Manually trigger a run |
+| `GET` | `/agents/:id/runs` | List run history |
+| `GET` | `/agents/:id/runs/:runId` | Get a single run with artifact detail |
+| `GET` | `/agents/:id/stats` | Aggregate run statistics |
+
+---
+
+## Related Resources
+
+<CardGroup cols={2}>
+  <Card title="Knowledge Base" icon="book" href="/concepts/knowledge-base">
+    Upload documents to ground your agents in proprietary knowledge.
+  </Card>
+  <Card title="Brands" icon="building" href="/concepts/brands">
+    Agents are scoped to a brand and inherit its timezone and connected accounts.
+  </Card>
+  <Card title="Posts" icon="paper-plane" href="/concepts/posts">
+    Agent-created drafts enter the standard post publishing pipeline.
+  </Card>
+  <Card title="API Reference" icon="code" href="/api-reference/agents">
+    Full parameter reference for agent management and run history.
+  </Card>
+</CardGroup>

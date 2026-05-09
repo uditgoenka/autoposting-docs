@@ -1,0 +1,188 @@
+---
+title: "API Overview"
+sidebarTitle: "Overview"
+description: "Base URL, authentication, response format, errors, pagination, and rate limiting for the Autoposting.ai API."
+---
+
+## Base URL
+
+| Environment | URL |
+|-------------|-----|
+| Production  | `https://api.autoposting.ai` |
+| Development | `http://localhost:3111` |
+
+All routes are prefixed with the base URL. Some legacy routes include `/api/` in the path (notifications, backfill endpoints); newer routes do not.
+
+---
+
+## Authentication
+
+### Bearer Token (User Sessions)
+
+Obtain a session token via `POST /auth/login` or `POST /auth/social/exchange`, then pass it on every authenticated request:
+
+```http
+Authorization: Bearer <session-token>
+```
+
+### API Key
+
+For programmatic / server-side access use an API key. API keys are org-scoped and use scope-based authorization (e.g., `posts:write`, `brands:read`). They **cannot** perform team or org management operations.
+
+```http
+Authorization: Bearer <api-key>
+```
+
+<Note>
+  API keys look identical to session tokens in the `Authorization` header. The server resolves the type automatically.
+</Note>
+
+### Unauthenticated Endpoints
+
+The following endpoints do **not** require a token:
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `POST` | `/auth/signup` | Create account |
+| `POST` | `/auth/login` | Login |
+| `POST` | `/auth/forgot-password` | Request password reset |
+| `POST` | `/auth/reset-password` | Reset password |
+| `POST` | `/auth/verify-email` | Verify email with OTP |
+| `POST` | `/auth/resend-verification` | Resend verification email |
+| `GET`  | `/auth/social/:provider` | Initiate social OAuth |
+| `POST` | `/auth/social/exchange` | Exchange OAuth code |
+| `GET`  | `/auth/verify-email` | Token-based email verification link |
+| `GET`  | `/verify-email` | Backward-compatible email verification alias |
+| `GET`  | `/health` | Liveness check |
+| `POST` | `/billing/webhooks/dodo` | DodoPayments webhook receiver |
+| `POST` | `/clips/render/webhook` | Render completion callback |
+| `GET`  | `/teams/invitations/:id/info` | Invitation info |
+| `GET`  | `/teams/join/:token/info` | Invite link info |
+| `GET`  | `/journey/unsubscribe` | Unsubscribe from email journey |
+| `GET`  | `/journey/resubscribe` | Resubscribe to email journey |
+
+---
+
+## Response Format
+
+Every endpoint returns a consistent JSON envelope.
+
+### Success
+
+```json
+{
+  "success": true,
+  "data": { ... }
+}
+```
+
+### Error
+
+```json
+{
+  "success": false,
+  "error": "error_code",
+  "message": "Human-readable description"
+}
+```
+
+The `message` field is present on most errors and provides a developer-friendly description.
+
+---
+
+## Error Codes
+
+| Status | Error Code | Meaning |
+|--------|-----------|---------|
+| `400` | — | Bad request — missing or invalid parameters |
+| `401` | — | Unauthorized — missing or invalid auth token |
+| `402` | `insufficient_credits` | Not enough credits for the operation |
+| `403` | `billing_suspended` | Subscription expired or credits exhausted |
+| `403` | — | Insufficient permissions or suspended account |
+| `404` | — | Resource does not exist or is not owned by this org |
+| `409` | — | Conflict — missing platform connection, expired token, or duplicate |
+| `429` | — | Rate limited (e.g., signup: 5 requests/IP/hour) |
+| `500` | — | Internal server error |
+
+### Billing Enforcement
+
+<Warning>
+  All mutation endpoints enforce billing status via `checkBillingStatus()`. API key auth also checks billing. Organizations on a free plan or with suspended subscriptions receive HTTP `403` with `error: "billing_suspended"`.
+</Warning>
+
+---
+
+## Pagination
+
+### Offset-Based (most endpoints)
+
+| Parameter | Type   | Default | Max | Description |
+|-----------|--------|---------|-----|-------------|
+| `limit`   | number | `50`    | `100` | Items per page |
+| `offset`  | number | `0`     | —   | Number of items to skip |
+
+```
+GET /posts?limit=20&offset=40
+```
+
+### Page-Based (clips)
+
+| Parameter | Type   | Default | Max | Description |
+|-----------|--------|---------|-----|-------------|
+| `page`    | number | `1`     | —   | Page number (1-indexed) |
+| `limit`   | number | `20`    | `50` | Items per page |
+
+Paginated responses include a `total` count in the `data` payload so clients can compute page counts.
+
+---
+
+## Platforms
+
+The following platform identifiers are used throughout the API:
+
+| Identifier   | Platform |
+|-------------|----------|
+| `x`          | X (Twitter) |
+| `linkedin`   | LinkedIn |
+| `instagram`  | Instagram |
+| `threads`    | Threads |
+| `youtube`    | YouTube |
+
+---
+
+## Post Statuses
+
+| Status | Description |
+|--------|-------------|
+| `draft` | Saved but not scheduled |
+| `scheduled` | Queued for future publish |
+| `validating` | Running pre-publish validation |
+| `validated` | Passed validation, ready to publish |
+| `publishing` | Currently being published |
+| `published` | Successfully published to all platforms |
+| `partial` | Published to some platforms but not all |
+| `failed` | Publish failed |
+| `archived` | Moved to archive |
+| `render_pending` | Waiting for media render to complete |
+| `billing_hold` | Held due to billing issue |
+
+---
+
+## Rate Limiting
+
+Rate limits vary by endpoint:
+
+- **Signup**: 5 requests per IP per hour
+- General API requests are subject to standard per-org rate limits
+
+When rate limited you receive HTTP `429`. Retry after the duration indicated in the response.
+
+---
+
+## Health Check
+
+```bash
+curl https://api.autoposting.ai/health
+```
+
+Returns `200 OK` with `{ "success": true }` when the API is operational. No authentication required.

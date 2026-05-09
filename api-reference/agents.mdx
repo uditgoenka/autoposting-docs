@@ -1,0 +1,392 @@
+---
+title: "Agents"
+sidebarTitle: "Agents"
+description: "Create and manage AI agents that autonomously generate and schedule content. Trigger runs, inspect outputs, and track statistics."
+---
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/agents` | Create an AI agent |
+| `GET` | `/agents` | List agents |
+| `GET` | `/agents/:id` | Get an agent |
+| `PATCH` | `/agents/:id` | Update an agent |
+| `DELETE` | `/agents/:id` | Delete an agent |
+| `POST` | `/agents/:id/toggle` | Enable or disable an agent |
+| `POST` | `/agents/:id/run` | Trigger an immediate agent run |
+| `GET` | `/agents/:id/runs` | List agent runs |
+| `GET` | `/agents/:id/runs/:runId` | Get a specific run |
+| `GET` | `/agents/:id/outputs` | List agent outputs |
+| `GET` | `/agents/:id/stats` | Get agent statistics |
+
+---
+
+## Create Agent
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/agents \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Daily LinkedIn Poster",
+    "brandSlug": "acme-corp",
+    "platforms": ["linkedin"],
+    "schedule": "0 9 * * 1-5",
+    "knowledgeBaseId": "kb_01HXYZ",
+    "postsPerRun": 1,
+    "tone": "professional"
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/agents', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer sess_abc123xyz',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    name: 'Daily LinkedIn Poster',
+    brandSlug: 'acme-corp',
+    platforms: ['linkedin'],
+    schedule: '0 9 * * 1-5',
+    knowledgeBaseId: 'kb_01HXYZ',
+    postsPerRun: 1,
+    tone: 'professional',
+  }),
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+**Request Body**
+
+<ParamField body="name" type="string" required>
+  Display name for the agent.
+</ParamField>
+
+<ParamField body="brandSlug" type="string" required>
+  Brand the agent posts on behalf of.
+</ParamField>
+
+<ParamField body="platforms" type="string[]" required>
+  Target platforms: `x`, `linkedin`, `instagram`, `threads`, `youtube`.
+</ParamField>
+
+<ParamField body="schedule" type="string">
+  Cron expression defining when the agent runs (UTC). Example: `"0 9 * * 1-5"` runs at 9 AM UTC Monday–Friday.
+</ParamField>
+
+<ParamField body="knowledgeBaseId" type="string">
+  ID of the knowledge base the agent draws content ideas from.
+</ParamField>
+
+<ParamField body="postsPerRun" type="number">
+  Number of posts to generate per run. Default: `1`.
+</ParamField>
+
+<ParamField body="tone" type="string">
+  Writing tone: `professional`, `casual`, `educational`, `inspirational`, `humorous`.
+</ParamField>
+
+<ParamField body="instructions" type="string">
+  Custom instructions for the agent (e.g., "Always end with a question to boost engagement").
+</ParamField>
+
+<ParamField body="autoPublish" type="boolean">
+  If `true`, the agent publishes posts immediately. If `false`, posts are saved as drafts for review. Default: `false`.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "agent_01HXYZ",
+    "name": "Daily LinkedIn Poster",
+    "brandSlug": "acme-corp",
+    "platforms": ["linkedin"],
+    "schedule": "0 9 * * 1-5",
+    "enabled": true,
+    "autoPublish": false,
+    "createdAt": "2024-01-01T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## List Agents
+
+<CodeGroup>
+```bash cURL
+curl "https://api.autoposting.ai/agents?brandSlug=acme-corp" \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/agents?brandSlug=acme-corp', {
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ParamField query="brandSlug" type="string">
+  Filter agents by brand.
+</ParamField>
+
+<ParamField query="limit" type="number">
+  Items per page. Default: `50`, max: `100`.
+</ParamField>
+
+<ParamField query="offset" type="number">
+  Items to skip. Default: `0`.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "agents": [
+      {
+        "id": "agent_01HXYZ",
+        "name": "Daily LinkedIn Poster",
+        "brandSlug": "acme-corp",
+        "platforms": ["linkedin"],
+        "enabled": true,
+        "lastRunAt": "2024-01-10T09:00:00Z",
+        "nextRunAt": "2024-01-11T09:00:00Z"
+      }
+    ],
+    "total": 1
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Get Agent
+
+`GET /agents/:id`
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "agent_01HXYZ",
+    "name": "Daily LinkedIn Poster",
+    "brandSlug": "acme-corp",
+    "platforms": ["linkedin"],
+    "schedule": "0 9 * * 1-5",
+    "enabled": true,
+    "autoPublish": false,
+    "tone": "professional",
+    "instructions": null,
+    "knowledgeBaseId": "kb_01HXYZ",
+    "postsPerRun": 1,
+    "lastRunAt": "2024-01-10T09:00:00Z",
+    "nextRunAt": "2024-01-11T09:00:00Z",
+    "createdAt": "2024-01-01T00:00:00Z",
+    "updatedAt": "2024-01-01T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Update Agent
+
+`PATCH /agents/:id`
+
+All body fields are optional; only provided fields are updated.
+
+<ParamField body="name" type="string">Updated name.</ParamField>
+<ParamField body="schedule" type="string">Updated cron schedule.</ParamField>
+<ParamField body="platforms" type="string[]">Updated target platforms.</ParamField>
+<ParamField body="tone" type="string">Updated tone.</ParamField>
+<ParamField body="instructions" type="string">Updated instructions.</ParamField>
+<ParamField body="autoPublish" type="boolean">Updated auto-publish setting.</ParamField>
+<ParamField body="postsPerRun" type="number">Updated posts per run count.</ParamField>
+
+---
+
+## Delete Agent
+
+`DELETE /agents/:id`
+
+<Warning>
+  Deleting an agent does not delete its previously generated outputs or posts.
+</Warning>
+
+---
+
+## Toggle Agent
+
+`POST /agents/:id/toggle`
+
+Enable or disable the agent's scheduled runs.
+
+<ParamField body="enabled" type="boolean" required>
+  `true` to enable, `false` to disable.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "agent_01HXYZ",
+    "enabled": false
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Trigger Immediate Run
+
+`POST /agents/:id/run`
+
+Bypasses the schedule and triggers an agent run immediately.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/agents/agent_01HXYZ/run \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+await fetch('https://api.autoposting.ai/agents/agent_01HXYZ/run', {
+  method: 'POST',
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "runId": "run_01HXYZ",
+    "status": "queued",
+    "startedAt": "2024-01-10T12:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## List Agent Runs
+
+`GET /agents/:id/runs`
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "runs": [
+      {
+        "id": "run_01HXYZ",
+        "agentId": "agent_01HXYZ",
+        "status": "completed",
+        "postsGenerated": 1,
+        "startedAt": "2024-01-10T09:00:00Z",
+        "completedAt": "2024-01-10T09:00:45Z"
+      }
+    ],
+    "total": 1
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Get Specific Run
+
+`GET /agents/:id/runs/:runId`
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "run_01HXYZ",
+    "agentId": "agent_01HXYZ",
+    "status": "completed",
+    "postsGenerated": 1,
+    "tokensUsed": 850,
+    "error": null,
+    "startedAt": "2024-01-10T09:00:00Z",
+    "completedAt": "2024-01-10T09:00:45Z"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## List Agent Outputs
+
+`GET /agents/:id/outputs`
+
+Returns the posts generated by this agent across all runs.
+
+<ParamField query="limit" type="number">Items per page. Default: `50`.</ParamField>
+<ParamField query="offset" type="number">Items to skip. Default: `0`.</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "outputs": [
+      {
+        "id": "post_01HXYZ",
+        "runId": "run_01HXYZ",
+        "text": "5 lessons I learned building a SaaS in public...",
+        "platforms": ["linkedin"],
+        "status": "draft",
+        "createdAt": "2024-01-10T09:00:45Z"
+      }
+    ],
+    "total": 1
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Agent Statistics
+
+`GET /agents/:id/stats`
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "agentId": "agent_01HXYZ",
+    "totalRuns": 30,
+    "successfulRuns": 28,
+    "failedRuns": 2,
+    "totalPostsGenerated": 28,
+    "totalPostsPublished": 24,
+    "averageRunDurationMs": 38000
+  }
+}
+```
+</ResponseExample>

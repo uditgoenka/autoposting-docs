@@ -1,0 +1,348 @@
+---
+title: "Posts"
+sidebarTitle: "Posts"
+description: "The core content unit — create, schedule, and publish across multiple platforms simultaneously with AI-assisted writing and per-platform customization."
+icon: "paper-plane"
+---
+
+## Overview
+
+A **post** is a piece of content published to one or more social platforms at a scheduled time (or immediately). Posts can carry plain text, thread segments, images, video, or GIFs. Platform-specific options — Instagram Reels settings, YouTube metadata, Threads reply controls — are set per-post without affecting other platforms in the same batch.
+
+Posts belong to a [brand](/concepts/brands). Every post targeting multiple platforms fans out to independent platform-specific publish jobs, each tracked and retried separately.
+
+---
+
+## Post Lifecycle
+
+A post moves through a deterministic state machine from creation to final outcome.
+
+```
+draft
+  │
+  ├─► scheduled ──► validating ──► validated ──► publishing ──► published
+  │                                                          └──► partial
+  └──────────────► validating ──► validated ──► publishing  └──► failed
+                   (immediate)
+
+Special states:
+  billing_hold   → subscription suspended; post paused until billing resumes
+  archived       → manually archived; excluded from publishing queue
+  render_pending → a clip is still rendering; post will auto-publish when done
+```
+
+| Status | Description |
+|--------|-------------|
+| `draft` | Saved but not queued for publishing |
+| `scheduled` | Queued with a future `scheduledAt` datetime |
+| `validating` | Token health, media availability, and platform constraints being checked |
+| `validated` | All checks passed; handed off to platform adapters |
+| `publishing` | One or more platform publish jobs are running |
+| `published` | All targeted platforms reported success |
+| `partial` | At least one platform succeeded; at least one failed |
+| `failed` | All targeted platforms failed |
+| `archived` | Manually removed from active list |
+| `billing_hold` | Paused because the organization's subscription is suspended |
+| `render_pending` | Waiting for a clip render to complete before publishing |
+
+<Info>
+  The `check-scheduled` cron runs every minute and moves `scheduled` posts whose `scheduledAt` has passed into `validating`. If the token for a platform has expired, the post fails at the `validating` stage rather than during platform publish.
+</Info>
+
+---
+
+## Multi-Platform Fan-Out
+
+When a post is validated, Autoposting dispatches one independent publish job per targeted platform:
+
+```
+post.validated (queue)
+  │
+  ├─► post.publishing.x          → X API (twitter-api-v2)
+  ├─► post.publishing.linkedin   → LinkedIn REST API
+  ├─► post.publishing.instagram  → Instagram Graph API
+  ├─► post.publishing.threads    → Threads Graph API
+  └─► post.publishing.youtube    → YouTube Data API v3
+```
+
+Each job writes its result back to `platformResults[platform]`. The post's top-level status rolls up:
+- All succeeded → `published`
+- Some succeeded → `partial`
+- All failed → `failed`
+
+Per-platform results include the `platformPostId`, `publishedAt`, `platformUsername`, and any error message.
+
+---
+
+## Scheduling
+
+Posts are scheduled with an absolute `scheduledAt` ISO 8601 datetime. The platform's cron evaluates schedules in the brand's configured timezone but stores `scheduledAt` in UTC.
+
+<CodeGroup>
+```bash Schedule a post
+curl -X POST https://api.autoposting.ai/posts \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "brandId": "brand_id",
+    "text": "Excited to share our latest update!",
+    "platforms": ["x", "linkedin"],
+    "scheduledAt": "2025-06-15T14:00:00Z"
+  }'
+```
+
+```typescript TypeScript
+const res = await fetch("https://api.autoposting.ai/posts", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    brandId: "brand_id",
+    text: "Excited to share our latest update!",
+    platforms: ["x", "linkedin"],
+    scheduledAt: "2025-06-15T14:00:00Z",
+  }),
+});
+const { data } = await res.json();
+```
+</CodeGroup>
+
+To publish immediately, omit `scheduledAt` — the post enters `validating` directly.
+
+---
+
+## Thread Support
+
+X (Twitter) supports threaded posts. Provide the thread segments in the `thread` array. The first item in `thread` is the first tweet; subsequent items are replies chained to it.
+
+```json
+{
+  "brandId": "brand_id",
+  "text": "1/ Let me tell you about our new feature.",
+  "thread": [
+    "2/ It starts with a simple idea: save time every day.",
+    "3/ We built it in 3 weeks. Here's how.",
+    "4/ The result? 40% less time spent on scheduling. Thread ends."
+  ],
+  "platforms": ["x"]
+}
+```
+
+<Note>
+  The `text` field is the first tweet in the thread. The `thread` array contains the follow-up replies. Each segment must fit within X's character limit.
+</Note>
+
+---
+
+## Platform-Specific Options
+
+### Instagram
+
+```json
+{
+  "instagramOptions": {
+    "reel": {
+      "thumbOffsetMs": 3000,
+      "shareToFeed": true,
+      "coverUrl": "https://example.com/cover.jpg",
+      "collaborators": ["username1", "username2"]
+    }
+  }
+}
+```
+
+| Option | Description |
+|--------|-------------|
+| `thumbOffsetMs` | Millisecond offset for the Reel thumbnail frame |
+| `shareToFeed` | Whether to also share the Reel to the Instagram feed |
+| `coverUrl` | Custom cover image URL |
+| `collaborators` | Up to 3 collaborator usernames for collab posts |
+
+### YouTube
+
+```json
+{
+  "youtubeOptions": {
+    "title": "My Video Title",
+    "description": "Video description here...",
+    "tags": ["autoposting", "socialmedia"],
+    "privacyStatus": "public",
+    "madeForKids": false,
+    "categoryId": "22"
+  }
+}
+```
+
+| Option | Max Length | Description |
+|--------|-----------|-------------|
+| `title` | 100 chars | Video title (required for YouTube posts) |
+| `description` | 5000 chars | Video description |
+| `tags` | — | Array of tag strings |
+| `privacyStatus` | — | `public`, `private`, or `unlisted` |
+| `madeForKids` | — | COPPA compliance flag |
+| `categoryId` | — | YouTube category ID |
+
+### Threads
+
+```json
+{
+  "threadsOptions": {
+    "replyToId": "thread_post_id",
+    "replyControl": "everyone"
+  }
+}
+```
+
+| Option | Values | Description |
+|--------|--------|-------------|
+| `replyToId` | string | Reply to a specific Threads post ID |
+| `replyControl` | `everyone`, `accounts_you_follow`, `mentioned_only` | Who can reply |
+
+---
+
+## Media Attachments
+
+Attach images, video, or GIFs via the `media` array. Upload files first using the presigned URL flow (`POST /media/presign`), then reference the returned URL in your post.
+
+```json
+{
+  "text": "Check out this video!",
+  "platforms": ["x", "instagram"],
+  "media": [
+    {
+      "url": "https://r2.autoposting.ai/uploads/org/filename.mp4",
+      "type": "video",
+      "altText": "Product demo walkthrough"
+    }
+  ]
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `url` | string | Cloudflare R2 URL from the presigned upload flow |
+| `type` | `image` \| `video` \| `gif` | Media type |
+| `altText` | string | Accessibility alt text (recommended) |
+
+<Warning>
+  Platform media constraints differ significantly. X allows up to 4 images or 1 video. Instagram Reels require video. YouTube posts require exactly 1 video. Validation at the `validating` stage will fail posts that violate these constraints.
+</Warning>
+
+---
+
+## AI Rewrite and Scoring
+
+### Rewrite
+
+The AI rewrite endpoint rewrites post text to match a given tone or improve quality without changing the meaning.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/posts/:id/rewrite \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "tone": "professional", "platform": "linkedin" }'
+```
+
+```typescript TypeScript
+const res = await fetch(`https://api.autoposting.ai/posts/${postId}/rewrite`, {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ tone: "professional", platform: "linkedin" }),
+});
+```
+</CodeGroup>
+
+### Score
+
+The score endpoint rates post text for likely engagement on the target platform.
+
+```bash
+curl -X POST https://api.autoposting.ai/posts/:id/score \
+  -H "Authorization: Bearer <token>"
+```
+
+Returns a score breakdown with `hook`, `retention`, `clarity`, and `visual` dimensions (each 0–100) plus an overall `viralityScore`.
+
+---
+
+## Archive and Unarchive
+
+Archived posts are excluded from all scheduling, publishing, and analytics views. They are not deleted.
+
+<CodeGroup>
+```bash Archive
+curl -X PATCH https://api.autoposting.ai/posts/:id/archive \
+  -H "Authorization: Bearer <token>"
+```
+
+```bash Unarchive
+curl -X PATCH https://api.autoposting.ai/posts/:id/unarchive \
+  -H "Authorization: Bearer <token>"
+```
+</CodeGroup>
+
+---
+
+## Retry Failed Posts
+
+When a post has `status: "failed"` or `status: "partial"`, you can retry the failed platforms without re-creating the post.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/posts/:id/retry \
+  -H "Authorization: Bearer <token>"
+```
+
+```typescript TypeScript
+await fetch(`https://api.autoposting.ai/posts/${postId}/retry`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${token}` },
+});
+```
+</CodeGroup>
+
+<Note>
+  Retry only re-runs the platforms that failed. Successfully published platforms are not re-published.
+</Note>
+
+---
+
+## API Reference
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/posts` | Create a post (draft, scheduled, or immediate) |
+| `GET` | `/posts` | List posts for the org |
+| `GET` | `/posts/:id` | Get a single post |
+| `PATCH` | `/posts/:id` | Update post content or schedule |
+| `DELETE` | `/posts/:id` | Delete a post |
+| `PATCH` | `/posts/:id/archive` | Archive a post |
+| `PATCH` | `/posts/:id/unarchive` | Unarchive a post |
+| `POST` | `/posts/:id/retry` | Retry failed platforms |
+| `POST` | `/posts/:id/rewrite` | AI rewrite of post text |
+| `POST` | `/posts/:id/score` | AI engagement scoring |
+
+---
+
+## Related Resources
+
+<CardGroup cols={2}>
+  <Card title="Platforms" icon="link" href="/concepts/platforms">
+    Platform capabilities, OAuth flows, and formatting rules.
+  </Card>
+  <Card title="Brands" icon="building" href="/concepts/brands">
+    Brands are the container for posts and connected accounts.
+  </Card>
+  <Card title="Clips" icon="scissors" href="/concepts/clips">
+    Publish rendered video clips directly as posts.
+  </Card>
+  <Card title="Webhooks" icon="webhook" href="/concepts/webhooks">
+    Get notified when posts publish, fail, or change status.
+  </Card>
+</CardGroup>

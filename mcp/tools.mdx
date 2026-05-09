@@ -1,0 +1,622 @@
+---
+title: "MCP Tools Reference"
+sidebarTitle: "Tools"
+description: "Complete reference for all 25 social MCP tools — input schemas, example calls, and responses."
+---
+
+All tools follow the same JSON-RPC pattern:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": <number>,
+  "method": "tools/call",
+  "params": {
+    "name": "social_<tool_name>",
+    "arguments": { ... }
+  }
+}
+```
+
+Successful responses wrap content in a `content` array with `type: "text"`. Errors set `isError: true`.
+
+---
+
+## Brand Management
+
+### `social_list_brands`
+
+List all brands in the organization.
+
+**Input:** none required
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "social_list_brands",
+    "arguments": {}
+  }
+}
+```
+
+**Response:**
+
+```json
+{
+  "content": [{
+    "type": "text",
+    "text": "Brands (2):\n- my-brand (My Brand)\n- acme (Acme Corp)"
+  }]
+}
+```
+
+---
+
+### `social_create_brand`
+
+Create a new brand.
+
+<ResponseField name="name" type="string" required>
+  Display name for the brand. Slug is auto-derived.
+</ResponseField>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/call",
+  "params": {
+    "name": "social_create_brand",
+    "arguments": {
+      "name": "My New Brand"
+    }
+  }
+}
+```
+
+---
+
+### `social_get_brand`
+
+Get details for a specific brand.
+
+<ResponseField name="slug" type="string" required>
+  Brand slug identifier.
+</ResponseField>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "method": "tools/call",
+  "params": {
+    "name": "social_get_brand",
+    "arguments": {
+      "slug": "my-brand"
+    }
+  }
+}
+```
+
+---
+
+### `social_delete_brand`
+
+Delete a brand permanently.
+
+<ResponseField name="slug" type="string" required>
+  Brand slug to delete.
+</ResponseField>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "method": "tools/call",
+  "params": {
+    "name": "social_delete_brand",
+    "arguments": {
+      "slug": "my-brand"
+    }
+  }
+}
+```
+
+<Warning>
+  Brand deletion is irreversible and removes all associated platform tokens.
+</Warning>
+
+---
+
+## Post Management
+
+### `social_create_post`
+
+Create a new post with text, platforms, and optional media.
+
+<ResponseField name="brandSlug" type="string" required>
+  Slug of the brand to post under.
+</ResponseField>
+<ResponseField name="text" type="string">
+  Post copy text.
+</ResponseField>
+<ResponseField name="platforms" type="string[]" required>
+  Array of platform identifiers: `x`, `linkedin`, `youtube`, `instagram`, `threads`.
+</ResponseField>
+<ResponseField name="mediaUrl" type="string">
+  URL of media to attach.
+</ResponseField>
+<ResponseField name="mediaType" type="string">
+  `image`, `video`, or `gif`.
+</ResponseField>
+<ResponseField name="mediaAltText" type="string">
+  Accessibility alt text for the attached media.
+</ResponseField>
+<ResponseField name="scheduledAt" type="string">
+  ISO 8601 datetime to schedule the post (e.g. `2026-06-15T09:00:00Z`).
+</ResponseField>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 5,
+  "method": "tools/call",
+  "params": {
+    "name": "social_create_post",
+    "arguments": {
+      "brandSlug": "my-brand",
+      "text": "Hello from MCP!",
+      "platforms": ["x", "linkedin"],
+      "mediaUrl": "https://cdn.example.com/image.jpg",
+      "mediaType": "image",
+      "mediaAltText": "Product screenshot"
+    }
+  }
+}
+```
+
+**Response:**
+
+```json
+{
+  "content": [{
+    "type": "text",
+    "text": "Post created: abc123 (draft)"
+  }]
+}
+```
+
+---
+
+### `social_list_posts`
+
+List posts with optional filters.
+
+<ResponseField name="brandSlug" type="string">
+  Filter by brand slug.
+</ResponseField>
+<ResponseField name="status" type="string">
+  Filter by status: `draft`, `scheduled`, `published`, `failed`, `partial`, `archived`.
+</ResponseField>
+<ResponseField name="limit" type="number">
+  Number of results (default: 50, max: 100).
+</ResponseField>
+<ResponseField name="offset" type="number">
+  Pagination offset (default: 0).
+</ResponseField>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 6,
+  "method": "tools/call",
+  "params": {
+    "name": "social_list_posts",
+    "arguments": {
+      "brandSlug": "my-brand",
+      "status": "draft",
+      "limit": 20
+    }
+  }
+}
+```
+
+---
+
+### `social_get_post`
+
+Get full post details including per-platform publish results.
+
+<ResponseField name="postId" type="string" required>
+  Post ID to retrieve.
+</ResponseField>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "method": "tools/call",
+  "params": {
+    "name": "social_get_post",
+    "arguments": {
+      "postId": "abc123"
+    }
+  }
+}
+```
+
+---
+
+### `social_publish_post`
+
+Publish a draft post immediately.
+
+<ResponseField name="postId" type="string" required>
+  ID of the draft post to publish.
+</ResponseField>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 8,
+  "method": "tools/call",
+  "params": {
+    "name": "social_publish_post",
+    "arguments": {
+      "postId": "abc123"
+    }
+  }
+}
+```
+
+---
+
+### `social_delete_post`
+
+Delete a draft post.
+
+<ResponseField name="postId" type="string" required>
+  ID of the draft post to delete.
+</ResponseField>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 9,
+  "method": "tools/call",
+  "params": {
+    "name": "social_delete_post",
+    "arguments": {
+      "postId": "abc123"
+    }
+  }
+}
+```
+
+---
+
+### `social_retry_post`
+
+Retry a failed post, optionally targeting specific platforms.
+
+<ResponseField name="postId" type="string" required>
+  ID of the failed post to retry.
+</ResponseField>
+<ResponseField name="platforms" type="string[]">
+  Specific platforms to retry. Omit to retry all failed platforms.
+</ResponseField>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 10,
+  "method": "tools/call",
+  "params": {
+    "name": "social_retry_post",
+    "arguments": {
+      "postId": "abc123",
+      "platforms": ["instagram"]
+    }
+  }
+}
+```
+
+---
+
+### `social_schedule_post`
+
+Schedule a post for a future datetime.
+
+<ResponseField name="postId" type="string" required>
+  Post ID to schedule.
+</ResponseField>
+<ResponseField name="scheduledAt" type="string" required>
+  ISO 8601 datetime for the scheduled publish time.
+</ResponseField>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 11,
+  "method": "tools/call",
+  "params": {
+    "name": "social_schedule_post",
+    "arguments": {
+      "postId": "abc123",
+      "scheduledAt": "2026-06-20T10:00:00Z"
+    }
+  }
+}
+```
+
+---
+
+### `social_cancel_schedule`
+
+Cancel a scheduled post and revert it to draft.
+
+<ResponseField name="postId" type="string" required>
+  ID of the scheduled post to cancel.
+</ResponseField>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 12,
+  "method": "tools/call",
+  "params": {
+    "name": "social_cancel_schedule",
+    "arguments": {
+      "postId": "abc123"
+    }
+  }
+}
+```
+
+---
+
+## Authentication and Tokens
+
+### `social_auth_status`
+
+Show OAuth connection status for all platforms, optionally filtered by brand.
+
+<ResponseField name="brandSlug" type="string">
+  Filter status to a specific brand.
+</ResponseField>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 13,
+  "method": "tools/call",
+  "params": {
+    "name": "social_auth_status",
+    "arguments": {
+      "brandSlug": "my-brand"
+    }
+  }
+}
+```
+
+**Response:**
+
+```json
+{
+  "content": [{
+    "type": "text",
+    "text": "Platform connections for my-brand:\n  x          connected  (expires: never)\n  linkedin   connected  (expires: 2026-12-01)\n  instagram  expired"
+  }]
+}
+```
+
+---
+
+### `social_store_token`
+
+Directly store an OAuth token for a platform. Use for manual token injection or CI pipelines.
+
+<ResponseField name="brandSlug" type="string" required>
+  Brand to associate the token with.
+</ResponseField>
+<ResponseField name="platform" type="string" required>
+  Platform identifier: `x`, `linkedin`, `youtube`, `instagram`, `threads`.
+</ResponseField>
+<ResponseField name="accessToken" type="string" required>
+  OAuth access token.
+</ResponseField>
+<ResponseField name="refreshToken" type="string">
+  OAuth refresh token (if applicable).
+</ResponseField>
+<ResponseField name="expiresAt" type="string">
+  ISO 8601 expiry datetime.
+</ResponseField>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 14,
+  "method": "tools/call",
+  "params": {
+    "name": "social_store_token",
+    "arguments": {
+      "brandSlug": "my-brand",
+      "platform": "x",
+      "accessToken": "AAAAAAAAAAAAAAAAAAAAAMLheAAA...",
+      "refreshToken": "AAAAODcyMDM4NAAAAAAAAAAx..."
+    }
+  }
+}
+```
+
+---
+
+## Organization and Workflow
+
+### `social_status`
+
+Quick organization overview: org info, brand list, and post counts by status.
+
+**Input:** none required
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 15,
+  "method": "tools/call",
+  "params": {
+    "name": "social_status",
+    "arguments": {}
+  }
+}
+```
+
+**Response:**
+
+```json
+{
+  "content": [{
+    "type": "text",
+    "text": "Organization: Acme Inc (acme-inc)\nBrands: 2\nPosts:\n  draft       5\n  published  42\n  scheduled   2"
+  }]
+}
+```
+
+---
+
+### `social_get_tracker`
+
+Generate a markdown tracker document for a brand's posts.
+
+<ResponseField name="brandSlug" type="string" required>
+  Brand to generate the tracker for.
+</ResponseField>
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 16,
+  "method": "tools/call",
+  "params": {
+    "name": "social_get_tracker",
+    "arguments": {
+      "brandSlug": "my-brand"
+    }
+  }
+}
+```
+
+**Response:** Returns the full markdown tracker document as a text string, ready to save or display.
+
+---
+
+## Token Operations
+
+<Accordion title="social_list_tokens">
+  List all stored OAuth tokens for the organization, optionally filtered by brand or platform.
+
+  **Key parameters:** `brandSlug` (string), `platform` (string), `limit` (number), `offset` (number)
+
+  ```json
+  {
+    "jsonrpc": "2.0",
+    "id": 17,
+    "method": "tools/call",
+    "params": {
+      "name": "social_list_tokens",
+      "arguments": { "brandSlug": "my-brand" }
+    }
+  }
+  ```
+</Accordion>
+
+<Accordion title="social_refresh_token">
+  Force a token refresh for a specific platform connection.
+
+  **Key parameters:** `tokenId` (string, required)
+
+  ```json
+  {
+    "jsonrpc": "2.0",
+    "id": 18,
+    "method": "tools/call",
+    "params": {
+      "name": "social_refresh_token",
+      "arguments": { "tokenId": "tok_abc123" }
+    }
+  }
+  ```
+</Accordion>
+
+<Accordion title="social_revoke_token">
+  Revoke and remove a stored OAuth token.
+
+  **Key parameters:** `tokenId` (string, required)
+
+  ```json
+  {
+    "jsonrpc": "2.0",
+    "id": 19,
+    "method": "tools/call",
+    "params": {
+      "name": "social_revoke_token",
+      "arguments": { "tokenId": "tok_abc123" }
+    }
+  }
+  ```
+</Accordion>
+
+---
+
+## Organization Management
+
+<Accordion title="social_get_org">
+  Get details for the current organization.
+
+  **Input:** none required
+</Accordion>
+
+<Accordion title="social_update_org">
+  Update organization settings such as display name.
+
+  **Key parameters:** `name` (string)
+</Accordion>
+
+<Accordion title="social_list_api_keys">
+  List all API keys for the organization.
+
+  **Input:** none required
+</Accordion>
+
+<Accordion title="social_create_api_key">
+  Generate a new API key with an optional label.
+
+  **Key parameters:** `label` (string)
+</Accordion>
+
+<Accordion title="social_delete_api_key">
+  Delete an API key by ID.
+
+  **Key parameters:** `keyId` (string, required)
+</Accordion>
+
+<Accordion title="social_get_usage">
+  Retrieve usage statistics for the current billing period.
+
+  **Input:** none required
+</Accordion>
+
+---
+
+## Error Reference
+
+| Scenario | `isError` | Example message |
+|----------|-----------|-----------------|
+| Backend unreachable | `true` | `backend unreachable (status 0). Check SOCIAL_API_URL.` |
+| Invalid input (Zod) | `true` | `Invalid input: brandSlug is required` |
+| Resource not found | `true` | `Post abc123 not found` |
+| Unauthorized | `true` | `Unauthorized: check your SOCIAL_API_KEY` |
+| Billing suspended | `true` | `Billing suspended: upgrade your plan to continue` |

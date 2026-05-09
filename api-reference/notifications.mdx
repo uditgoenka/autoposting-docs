@@ -1,0 +1,313 @@
+---
+title: "Notifications"
+sidebarTitle: "Notifications"
+description: "List, read, and manage in-app notifications and notification preferences."
+---
+
+<Note>
+  Notification endpoints use the legacy `/api/notifications` path prefix, not the standard `/notifications` prefix.
+</Note>
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/notifications` | List notifications (paginated) |
+| `GET` | `/api/notifications/unread-count` | Get unread notification count |
+| `POST` | `/api/notifications/:id/read` | Mark a notification as read |
+| `POST` | `/api/notifications/read-all` | Mark all notifications as read |
+| `GET` | `/api/notifications/preferences` | Get notification preferences |
+| `PUT` | `/api/notifications/preferences` | Update notification preferences |
+
+---
+
+## List Notifications
+
+<CodeGroup>
+```bash cURL
+curl "https://api.autoposting.ai/api/notifications?limit=20&offset=0" \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch(
+  'https://api.autoposting.ai/api/notifications?limit=20&offset=0',
+  { headers: { 'Authorization': 'Bearer sess_abc123xyz' } }
+);
+const data = await response.json();
+```
+</CodeGroup>
+
+**Query Parameters**
+
+<ParamField query="limit" type="number">
+  Items per page. Default: `50`, max: `100`.
+</ParamField>
+
+<ParamField query="offset" type="number">
+  Items to skip. Default: `0`.
+</ParamField>
+
+<ParamField query="unreadOnly" type="boolean">
+  If `true`, returns only unread notifications.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "notifications": [
+      {
+        "id": "notif_01HXYZ",
+        "type": "post.published",
+        "title": "Post published successfully",
+        "body": "Your post on LinkedIn has been published.",
+        "read": false,
+        "metadata": {
+          "postId": "post_01HXYZ",
+          "brandSlug": "acme-corp",
+          "platform": "linkedin"
+        },
+        "createdAt": "2024-01-10T09:05:00Z"
+      },
+      {
+        "id": "notif_02HXYZ",
+        "type": "post.failed",
+        "title": "Post failed",
+        "body": "Your post on X failed to publish. Click to retry.",
+        "read": true,
+        "metadata": {
+          "postId": "post_02HXYZ",
+          "platform": "x"
+        },
+        "createdAt": "2024-01-09T14:00:00Z"
+      }
+    ],
+    "total": 2
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Get Unread Count
+
+<CodeGroup>
+```bash cURL
+curl https://api.autoposting.ai/api/notifications/unread-count \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch(
+  'https://api.autoposting.ai/api/notifications/unread-count',
+  { headers: { 'Authorization': 'Bearer sess_abc123xyz' } }
+);
+const data = await response.json();
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "count": 5
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Mark Notification as Read
+
+`POST /api/notifications/:id/read`
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/api/notifications/notif_01HXYZ/read \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+await fetch('https://api.autoposting.ai/api/notifications/notif_01HXYZ/read', {
+  method: 'POST',
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "notif_01HXYZ",
+    "read": true
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Mark All as Read
+
+`POST /api/notifications/read-all`
+
+Marks every unread notification for the current user as read in a single call.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/api/notifications/read-all \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+await fetch('https://api.autoposting.ai/api/notifications/read-all', {
+  method: 'POST',
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "markedRead": 5
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Notification Preferences
+
+### Get Preferences
+
+<CodeGroup>
+```bash cURL
+curl https://api.autoposting.ai/api/notifications/preferences \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch(
+  'https://api.autoposting.ai/api/notifications/preferences',
+  { headers: { 'Authorization': 'Bearer sess_abc123xyz' } }
+);
+const data = await response.json();
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "inApp": {
+      "post.published": true,
+      "post.failed": true,
+      "agent.run.completed": true,
+      "clip.render.completed": true,
+      "team.invitation": true
+    },
+    "email": {
+      "post.published": false,
+      "post.failed": true,
+      "agent.run.completed": false,
+      "clip.render.completed": false,
+      "team.invitation": true
+    }
+  }
+}
+```
+</ResponseExample>
+
+### Update Preferences
+
+`PUT /api/notifications/preferences`
+
+<CodeGroup>
+```bash cURL
+curl -X PUT https://api.autoposting.ai/api/notifications/preferences \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": {
+      "post.failed": true,
+      "post.published": false
+    }
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch(
+  'https://api.autoposting.ai/api/notifications/preferences',
+  {
+    method: 'PUT',
+    headers: {
+      'Authorization': 'Bearer sess_abc123xyz',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      email: {
+        'post.failed': true,
+        'post.published': false,
+      },
+    }),
+  }
+);
+const data = await response.json();
+```
+</CodeGroup>
+
+**Request Body**
+
+<ParamField body="inApp" type="object">
+  Map of notification event type to boolean. Only provided keys are updated.
+</ParamField>
+
+<ParamField body="email" type="object">
+  Map of notification event type to boolean. Only provided keys are updated.
+</ParamField>
+
+**Notification event types:**
+
+| Type | Description |
+|------|-------------|
+| `post.published` | Post successfully published |
+| `post.failed` | Post publish failed |
+| `agent.run.completed` | Agent run finished |
+| `clip.render.completed` | Clip render job done |
+| `team.invitation` | New team invitation received |
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "inApp": {
+      "post.published": true,
+      "post.failed": true,
+      "agent.run.completed": true,
+      "clip.render.completed": true,
+      "team.invitation": true
+    },
+    "email": {
+      "post.published": false,
+      "post.failed": true,
+      "agent.run.completed": false,
+      "clip.render.completed": false,
+      "team.invitation": true
+    }
+  }
+}
+```
+</ResponseExample>

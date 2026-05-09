@@ -1,0 +1,355 @@
+---
+title: "Usage, Features & Account"
+sidebarTitle: "Usage"
+description: "Usage summaries, token breakdowns, feature access, onboarding progress, and account management endpoints."
+---
+
+## Endpoint Groups
+
+- [Usage](#usage)
+- [Features](#features)
+- [Onboarding](#onboarding)
+- [Account](#account)
+
+---
+
+## Usage
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/usage/summary` | Get usage summary for the org |
+| `GET` | `/usage/tokens` | Get token-level usage breakdown |
+
+### Get Usage Summary
+
+Returns an aggregate view of the organization's resource usage for the current billing period.
+
+<CodeGroup>
+```bash cURL
+curl https://api.autoposting.ai/usage/summary \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/usage/summary', {
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "period": {
+      "start": "2024-01-01T00:00:00Z",
+      "end": "2024-02-01T00:00:00Z"
+    },
+    "posts": {
+      "published": 42,
+      "scheduled": 8,
+      "failed": 2
+    },
+    "clips": {
+      "uploaded": 5,
+      "rendered": 12
+    },
+    "agents": {
+      "runs": 30,
+      "postsGenerated": 28
+    },
+    "credits": {
+      "allocated": 500,
+      "used": 187,
+      "remaining": 313
+    },
+    "aiTokens": {
+      "total": 1250000,
+      "used": 482000
+    }
+  }
+}
+```
+</ResponseExample>
+
+### Get Token Usage Breakdown
+
+Detailed breakdown of AI token consumption by feature and time period.
+
+<CodeGroup>
+```bash cURL
+curl "https://api.autoposting.ai/usage/tokens?period=30d" \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/usage/tokens?period=30d', {
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+**Query Parameters**
+
+<ParamField query="period" type="string">
+  Time period: `7d`, `30d`, `90d`. Default: `30d`.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "period": "30d",
+    "total": 482000,
+    "breakdown": {
+      "agents": 210000,
+      "ideaGeneration": 95000,
+      "carouselGeneration": 80000,
+      "postRewrite": 52000,
+      "captionGeneration": 30000,
+      "other": 15000
+    },
+    "dailyUsage": [
+      { "date": "2024-01-10", "tokens": 18000 },
+      { "date": "2024-01-09", "tokens": 14000 }
+    ]
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Features
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/features/access` | Check feature access for current org |
+| `POST` | `/features/interest` | Register interest in a feature |
+
+### Check Feature Access
+
+Returns which features the current organization has access to, based on plan and grants.
+
+<CodeGroup>
+```bash cURL
+curl https://api.autoposting.ai/features/access \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/features/access', {
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "clips": true,
+    "agents": true,
+    "carousels": true,
+    "knowledgeBase": true,
+    "teamManagement": true,
+    "apiKeys": true,
+    "webhooks": false,
+    "customDomains": false
+  }
+}
+```
+</ResponseExample>
+
+### Register Feature Interest
+
+`POST /features/interest`
+
+Signal interest in a feature that is not yet available on your plan. Used internally for roadmap prioritization.
+
+<ParamField body="feature" type="string" required>
+  Feature identifier (e.g., `"webhooks"`, `"custom_domains"`).
+</ParamField>
+
+<ParamField body="comment" type="string">
+  Optional note about your use case.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "registered": true
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Onboarding
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/onboarding/status` | Get onboarding progress |
+| `POST` | `/onboarding/progress` | Save onboarding step progress |
+| `POST` | `/onboarding/complete` | Mark onboarding as complete |
+
+### Get Onboarding Status
+
+<CodeGroup>
+```bash cURL
+curl https://api.autoposting.ai/onboarding/status \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/onboarding/status', {
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "completed": false,
+    "steps": {
+      "createBrand": true,
+      "connectPlatform": true,
+      "createFirstPost": false,
+      "inviteTeamMember": false
+    },
+    "completedAt": null
+  }
+}
+```
+</ResponseExample>
+
+### Save Onboarding Progress
+
+`POST /onboarding/progress`
+
+<ParamField body="step" type="string" required>
+  Step identifier to mark as completed (e.g., `"createFirstPost"`).
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "step": "createFirstPost",
+    "completed": true
+  }
+}
+```
+</ResponseExample>
+
+### Complete Onboarding
+
+`POST /onboarding/complete`
+
+Marks the entire onboarding flow as finished, regardless of step completion state.
+
+---
+
+## Account
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `DELETE` | `/account` | Delete user account |
+| `GET` | `/account/export` | Export account data |
+
+### Delete Account
+
+`DELETE /account`
+
+Permanently deletes the authenticated user's account and all personal data.
+
+<Warning>
+  This action is irreversible. All organizations where the user is the sole owner must be deleted or transferred first. If the user belongs to organizations with other members, their membership is removed but the organizations persist.
+</Warning>
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE https://api.autoposting.ai/account \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -H "Content-Type: application/json" \
+  -d '{ "confirm": true }'
+```
+
+```typescript TypeScript
+await fetch('https://api.autoposting.ai/account', {
+  method: 'DELETE',
+  headers: {
+    'Authorization': 'Bearer sess_abc123xyz',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({ confirm: true }),
+});
+```
+</CodeGroup>
+
+<ParamField body="confirm" type="boolean" required>
+  Must be `true` to confirm deletion.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "deleted": true
+  }
+}
+```
+</ResponseExample>
+
+### Export Account Data
+
+`GET /account/export`
+
+Generates and returns a downloadable export of all data associated with the account (GDPR-compliant data portability).
+
+<CodeGroup>
+```bash cURL
+curl https://api.autoposting.ai/account/export \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/account/export', {
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+const data = await response.json();
+// Download from data.data.downloadUrl
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "downloadUrl": "https://exports.autoposting.ai/usr_01HXYZ/export-20240110.zip?signature=...",
+    "expiresAt": "2024-01-11T00:00:00Z",
+    "sizeBytes": 2048000
+  }
+}
+```
+</ResponseExample>
+
+<Note>
+  Export generation may take a few seconds for accounts with large amounts of data. The download URL is time-limited and expires after 24 hours.
+</Note>

@@ -1,0 +1,279 @@
+---
+title: "Quickstart"
+sidebarTitle: "Quickstart"
+description: "Get your first post live in under 5 minutes."
+---
+
+## Prerequisites
+
+- A modern web browser or [Bun](https://bun.sh) installed for CLI usage
+- A social media account on X, LinkedIn, Instagram, Threads, or YouTube
+
+---
+
+<Steps>
+  <Step title="Create your account">
+    Sign up at [autoposting.ai](https://autoposting.ai) or use the CLI init wizard.
+
+    <CodeGroup>
+      ```bash CLI
+      # Install the CLI
+      cd cli && bun install
+
+      # Interactive setup — creates account, org, and API key in one flow
+      social init --api-url https://api.autoposting.ai
+      # Follow prompts: organization name, email, password
+      # Config saved to ~/.social/config.toml
+      ```
+
+      ```bash cURL
+      curl -X POST https://api.autoposting.ai/auth/signup \
+        -H "Content-Type: application/json" \
+        -d '{
+          "email": "you@example.com",
+          "password": "your-secure-password",
+          "name": "Your Name"
+        }'
+      ```
+
+      ```typescript TypeScript
+      const response = await fetch("https://api.autoposting.ai/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: "you@example.com",
+          password: "your-secure-password",
+          name: "Your Name",
+        }),
+      });
+
+      const { data } = await response.json();
+      // data.token — session token for subsequent requests
+      ```
+    </CodeGroup>
+
+    <Note>
+      All plans include a **3-day free trial** — no credit card required to start.
+    </Note>
+  </Step>
+
+  <Step title="Get your API key">
+    API keys are org-scoped and support fine-grained permission scopes. Create one from the dashboard under **Settings → API Keys**, or via the API.
+
+    <CodeGroup>
+      ```bash cURL
+      curl -X POST https://api.autoposting.ai/api-keys \
+        -H "Authorization: Bearer <session-token>" \
+        -H "Content-Type: application/json" \
+        -d '{
+          "name": "My automation key",
+          "scopes": ["posts:write", "posts:read", "brands:read"]
+        }'
+      ```
+
+      ```typescript TypeScript
+      const response = await fetch("https://api.autoposting.ai/api-keys", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${sessionToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          name: "My automation key",
+          scopes: ["posts:write", "posts:read", "brands:read"],
+        }),
+      });
+
+      const { data } = await response.json();
+      const apiKey = data.key; // sk_... — store this securely
+      ```
+    </CodeGroup>
+
+    <Warning>
+      API keys are shown **once** at creation time. Store yours in a secrets manager — it cannot be retrieved again.
+    </Warning>
+
+    **Available scopes:**
+
+    | Scope | Access |
+    |-------|--------|
+    | `posts:read` | Read posts and drafts |
+    | `posts:write` | Create, update, delete, publish posts |
+    | `brands:read` | Read brand details |
+    | `brands:write` | Create and manage brands |
+    | `clips:read` | Read clip jobs and results |
+    | `clips:write` | Upload videos and trigger clip generation |
+    | `kb:read` | Read knowledge base documents |
+    | `kb:write` | Upload and manage knowledge base content |
+  </Step>
+
+  <Step title="Connect your first platform">
+    Link a social media account to a brand. Each brand can have one connected account per platform.
+
+    <CodeGroup>
+      ```bash CLI
+      # Create a brand first
+      social brand add "My Company"
+
+      # Connect X (opens browser for OAuth)
+      social auth connect x --brand my-company
+
+      # Connect LinkedIn
+      social auth connect linkedin --brand my-company --account-type personal
+
+      # Verify connections
+      social auth status --brand my-company
+      ```
+
+      ```bash cURL
+      # Step 1 — Get the OAuth authorization URL
+      curl -X POST https://api.autoposting.ai/platforms/connect \
+        -H "Authorization: Bearer <api-key>" \
+        -H "Content-Type: application/json" \
+        -d '{
+          "platform": "x",
+          "brandSlug": "my-company",
+          "redirectUri": "https://your-app.com/oauth/callback"
+        }'
+      # Response: { "data": { "authUrl": "https://twitter.com/i/oauth2/authorize?..." } }
+
+      # Step 2 — After user authorizes, exchange the code
+      curl -X POST https://api.autoposting.ai/platforms/callback \
+        -H "Authorization: Bearer <api-key>" \
+        -H "Content-Type: application/json" \
+        -d '{
+          "platform": "x",
+          "brandSlug": "my-company",
+          "code": "<oauth-code>",
+          "state": "<state-param>"
+        }'
+      ```
+
+      ```typescript TypeScript
+      // Step 1 — Initiate OAuth
+      const { data } = await fetch("https://api.autoposting.ai/platforms/connect", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          platform: "x",
+          brandSlug: "my-company",
+          redirectUri: "https://your-app.com/oauth/callback",
+        }),
+      }).then((r) => r.json());
+
+      // Redirect user to data.authUrl
+      window.location.href = data.authUrl;
+      ```
+    </CodeGroup>
+
+    **Supported platforms and auth schemes:**
+
+    | Platform | Auth Type | Notes |
+    |----------|-----------|-------|
+    | X (Twitter) | OAuth 2.0 PKCE | Requires developer app credentials |
+    | LinkedIn | OAuth 2.0 | Personal or organization pages |
+    | Instagram | Business Login | Business/Creator account required |
+    | Threads | Graph API OAuth | Linked to Instagram account |
+    | YouTube | OAuth 2.0 | Requires Google Cloud project |
+  </Step>
+
+  <Step title="Create and publish your first post">
+    With a brand connected, create a post and publish it to one or more platforms simultaneously.
+
+    <CodeGroup>
+      ```bash CLI
+      # Create a draft
+      social post create \
+        --brand my-company \
+        --text "Hello world! My first post via Autoposting." \
+        --platforms x,linkedin
+
+      # Publish immediately
+      social post publish <post-id>
+
+      # Or schedule for later
+      social post create \
+        --brand my-company \
+        --text "Scheduled content" \
+        --platforms x,linkedin,instagram \
+        --schedule "2026-06-15T09:00:00Z"
+      ```
+
+      ```bash cURL
+      # Create a post
+      curl -X POST https://api.autoposting.ai/posts \
+        -H "Authorization: Bearer <api-key>" \
+        -H "Content-Type: application/json" \
+        -d '{
+          "brandSlug": "my-company",
+          "text": "Hello world! My first post via Autoposting.",
+          "platforms": ["x", "linkedin"]
+        }'
+
+      # Publish the draft (use postId from above response)
+      curl -X POST https://api.autoposting.ai/posts/<post-id>/publish \
+        -H "Authorization: Bearer <api-key>"
+      ```
+
+      ```typescript TypeScript
+      // Create a post
+      const createRes = await fetch("https://api.autoposting.ai/posts", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          brandSlug: "my-company",
+          text: "Hello world! My first post via Autoposting.",
+          platforms: ["x", "linkedin"],
+        }),
+      });
+
+      const { data: post } = await createRes.json();
+
+      // Publish immediately
+      await fetch(`https://api.autoposting.ai/posts/${post._id}/publish`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+
+      // Or schedule for a specific time
+      await fetch(`https://api.autoposting.ai/posts/${post._id}/schedule`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ scheduledAt: "2026-06-15T09:00:00Z" }),
+      });
+      ```
+    </CodeGroup>
+
+    <Check>
+      Your post is now published or scheduled. Check its status with `GET /posts/{id}` — the response includes per-platform results and any error details.
+    </Check>
+  </Step>
+</Steps>
+
+---
+
+## What's next?
+
+<CardGroup cols={2}>
+  <Card title="Authentication" icon="lock" href="/authentication">
+    Learn about Bearer tokens, API key scopes, and rate limiting.
+  </Card>
+  <Card title="Core Concepts" icon="book" href="/concepts/brands">
+    Understand Brands, Posts, Platforms, Clips, and Agents.
+  </Card>
+  <Card title="API Reference" icon="code" href="/api-reference/overview">
+    Explore all 208 endpoints with request/response examples.
+  </Card>
+  <Card title="MCP Server" icon="robot" href="/mcp/overview">
+    Integrate Autoposting into Claude and other AI assistants.
+  </Card>
+</CardGroup>

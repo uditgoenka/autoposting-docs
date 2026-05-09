@@ -1,0 +1,156 @@
+---
+title: "CLI Installation"
+sidebarTitle: "Installation"
+description: "Install the social CLI, configure your API key, and connect to the Autoposting.ai backend."
+---
+
+## Prerequisites
+
+<Steps>
+  <Step title="Install Bun">
+    The CLI runs on [Bun](https://bun.sh). Install it with the official one-liner:
+
+    ```bash
+    curl -fsSL https://bun.sh/install | bash
+    ```
+
+    Verify the installation:
+
+    ```bash
+    bun --version
+    # 1.x.x
+    ```
+  </Step>
+
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/autoposting-ai/social.git
+    cd social/cli
+    ```
+  </Step>
+
+  <Step title="Install dependencies">
+    ```bash
+    bun install
+    ```
+  </Step>
+
+  <Step title="Link the CLI globally (optional)">
+    To use `social` as a global command instead of `bun run src/index.ts`:
+
+    ```bash
+    bun link
+    ```
+
+    Or add an alias to your shell profile:
+
+    ```bash
+    alias social="bun run /path/to/social/cli/src/index.ts"
+    ```
+  </Step>
+</Steps>
+
+---
+
+## Initial Setup
+
+Run the interactive setup wizard to create your account, organization, and API key in one flow:
+
+```bash
+social init
+# or point to a local backend:
+social init --api-url http://localhost:3111
+```
+
+The wizard will:
+
+1. Prompt for your organization name, email, and password
+2. Create a user account via `POST /auth/signup`
+3. Create an organization via `POST /orgs`
+4. Generate an API key via `POST /api-keys`
+5. Save everything to `~/.social/config.toml`
+
+<Note>
+  The default API URL is `http://localhost:3111`. Pass `--api-url https://api.autoposting.ai` to target the production API.
+</Note>
+
+---
+
+## Configuration File
+
+Configuration is stored in `~/.social/config.toml` and created automatically by `social init`.
+
+### Format
+
+```toml
+[org]
+slug = "my-org"
+name = "My Organization"
+apiKey = "sk_..."
+
+[api]
+url = "http://localhost:3111"
+```
+
+### Properties
+
+| Property | Description |
+|----------|-------------|
+| `org.slug` | Organization slug (auto-derived from name during init) |
+| `org.name` | Organization display name |
+| `org.apiKey` | API key sent as `x-api-key` on every backend request |
+| `api.url` | Backend base URL — override for production or staging |
+
+### File Security
+
+The CLI sets strict permissions on the config directory and file:
+
+| Path | Permissions | Meaning |
+|------|-------------|---------|
+| `~/.social/` | `0o700` | Owner-only access to directory |
+| `~/.social/config.toml` | `0o600` | Owner read/write only |
+
+<Warning>
+  Never commit `~/.social/config.toml` to version control. It contains your API key in plain text.
+</Warning>
+
+---
+
+## Environment Variables
+
+When connecting social media platforms, the CLI reads OAuth credentials from environment variables. Set these before running `social auth connect <platform>`:
+
+| Platform | Client ID | Client Secret |
+|----------|-----------|---------------|
+| X (Twitter) | `X_CLIENT_ID` | `X_CLIENT_SECRET` |
+| LinkedIn | `LINKEDIN_PERSONAL_CLIENT_ID` | `LINKEDIN_PERSONAL_CLIENT_SECRET` |
+| YouTube | `GOOGLE_CLIENT_ID` | `GOOGLE_CLIENT_SECRET` |
+| Instagram | `INSTAGRAM_CLIENT_ID` | `INSTAGRAM_CLIENT_SECRET` |
+| Threads | `THREADS_CLIENT_ID` | `THREADS_CLIENT_SECRET` |
+
+You can export these in your shell profile or pass them inline:
+
+```bash
+X_CLIENT_ID=your_id X_CLIENT_SECRET=your_secret social auth connect x --brand my-brand
+```
+
+---
+
+## Verify Installation
+
+```bash
+social status
+```
+
+Expected output when configured correctly:
+
+```
+Organization: My Organization (my-org)
+Brands: 2
+Posts:
+  draft       3
+  published  14
+  scheduled   1
+```
+
+If you see an authentication error, confirm your API key in `~/.social/config.toml` is valid and the backend is reachable at the configured `api.url`.

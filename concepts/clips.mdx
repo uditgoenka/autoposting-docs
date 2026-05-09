@@ -1,0 +1,313 @@
+---
+title: "Clips"
+sidebarTitle: "Clips"
+description: "AI-powered video clipping — upload long-form video, let AI detect scenes and track speakers, then render short-form clips ready for every platform."
+icon: "scissors"
+---
+
+## Overview
+
+**Clips** turns long-form video (podcasts, interviews, webinars, demos) into short-form social content. Upload a video or paste a URL; Autoposting transcribes it, detects the best moments with AI, tracks faces for dynamic speaker crops, and renders platform-ready clips with karaoke-style captions.
+
+Clips belong to a [brand](/concepts/brands). Each source video can produce multiple clip candidates, each independently renderable with its own layout and caption style.
+
+---
+
+## Full Pipeline
+
+```
+Upload / URL import
+       │
+       ▼
+   Transcription (60db STT → word-level timestamps)
+       │
+       ├──► Scene detection  (Gemini AI — virality scoring)
+       ├──► Face detection   (OpenCV/Haar — per-frame)
+       └──► Face tracking    (crop keyframes per speaker)
+                   │
+                   ▼
+         Candidate generation
+         (sliding-window scoring: hook, retention, clarity, visual)
+                   │
+                   ▼
+         User selects candidate + layout
+                   │
+                   ▼
+         Render dispatch → Remotion service
+         (FFmpeg pre-trim → Remotion renderMedia)
+                   │
+                   ▼
+         Webhook callback → R2 upload → clip ready
+```
+
+---
+
+## Upload Flow
+
+### Multipart upload (large files)
+
+<Steps>
+  <Step title="Initiate upload">
+    Call `POST /clips/upload/initiate` with the file size and MIME type. Returns a `clipId` and presigned multipart upload URLs.
+  </Step>
+  <Step title="Upload parts directly to R2">
+    Split the file into parts (recommended 10 MB each) and upload each part directly to Cloudflare R2 using the presigned URLs. No bandwidth passes through the Autoposting backend.
+  </Step>
+  <Step title="Complete the upload">
+    Call `POST /clips/upload/complete` with the `clipId` and the list of uploaded part ETags. The backend completes the multipart upload in R2 and begins processing.
+  </Step>
+</Steps>
+
+### URL import
+
+Paste a publicly accessible video URL. The backend validates it, downloads the video with progress tracking, normalizes it to browser-safe H.264 MP4 via FFmpeg, extracts duration and metadata, and then begins processing.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/clips/import-url \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "brandId": "brand_id",
+    "url": "https://example.com/podcast-episode-42.mp4",
+    "title": "Episode 42"
+  }'
+```
+
+```typescript TypeScript
+const res = await fetch("https://api.autoposting.ai/clips/import-url", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    brandId: "brand_id",
+    url: "https://example.com/podcast-episode-42.mp4",
+    title: "Episode 42",
+  }),
+});
+const { data } = await res.json();
+// data.clipId — poll GET /clips/:id for processing status
+```
+</CodeGroup>
+
+---
+
+## AI Processing Pipeline
+
+### Transcription
+
+Audio is extracted from the source video and sent to **60db STT** for word-level transcription with speaker diarization. 60db is processed in batches of 2 concurrent chunks (hard limit: 8 simultaneous requests across all orgs). OpenAI Whisper is used as a fallback if 60db is unavailable.
+
+Word-level timestamps are required for karaoke-style caption sync. Without them, captions fall back to segment-level display.
+
+### Scene detection
+
+The normalized transcript is sent to **Gemini** (`google/gemini-2.5-flash` via OpenRouter). Gemini returns `SceneMarker[]` objects with:
+- `startTime` / `endTime` — seconds
+- `viralityScore` — 0–10
+- `suggestedTitle` — short hook title for the segment
+
+### Face detection and tracking
+
+OpenCV Haar cascade detects faces frame-by-frame. The face tracker builds crop keyframes for each detected speaker, handling:
+- Multi-speaker switching (who is speaking when)
+- NMS (non-maximum suppression) to deduplicate overlapping face boxes
+- Per-speaker crop regions for split-screen layouts
+
+### Candidate generation
+
+A sliding-window algorithm scores transcript segments across four dimensions and selects the best clip candidates:
+
+| Dimension | What it measures |
+|-----------|-----------------|
+| `hook` | Strength of the opening hook (0–100) |
+| `retention` | Estimated viewer retention probability (0–100) |
+| `clarity` | Clarity and coherence of the segment (0–100) |
+| `visual` | Visual engagement based on face activity (0–100) |
+
+Each candidate gets an overall `score` (0–100) and a `recommendedLayout` based on speaker count.
+
+---
+
+## Layout Selection
+
+Autoposting supports five render layouts:
+
+| Layout | Description | Best for |
+|--------|-------------|----------|
+| **Focus** | Single active speaker crop, dynamic reframe | Single-speaker or dominant-speaker moments |
+| **Split** | Two speakers stacked top/bottom | Two-person conversations |
+| **Split + Caption Bar** | Split layout with a dedicated caption bar below | Conversations with heavy dialogue |
+| **Cinema** | Full source frame with caption bar below | B-roll, demos, wide shots |
+| **Auto** | Algorithm selects best layout from face count | Default — let AI decide |
+
+### Split eligibility
+
+Split is a proof-of-two-actors layout. The candidate must meet strict visual requirements before the Split option is enabled:
+
+- At least **5 qualifying frames** with two faces more than 20% apart
+- At least **15% of face-bearing frames** qualifying
+- Qualifying frames spanning more than **3 seconds**
+
+If `splitEligible: false`, the Split and Split+Bar buttons are disabled in the editor. Attempting to render with those layouts falls back to Focus automatically.
+
+<Note>
+  The `autoLayoutPlan` field on each candidate includes the algorithm's reasoning, speaker count, confidence score, and per-segment layout decisions. Inspect it if you want to understand why a particular layout was recommended.
+</Note>
+
+---
+
+## Caption Styles
+
+Captions use **word-level timestamps** for karaoke-style highlighting — each word lights up as it is spoken.
+
+Available caption presets include styles like `bold-white`, `minimal`, `neon`, and `outlined`. Each preset controls:
+- Font family, size, and weight
+- Background color and opacity
+- Highlight color for the active word
+- Position (bottom, middle, top)
+
+<Warning>
+  Caption font sizes in the preview UI are scaled for the small preview window. Render output is at 1080p, so actual caption sizes in the rendered video will appear larger than in the editor preview.
+</Warning>
+
+---
+
+## Render Jobs
+
+Rendering is performed by the dedicated **Remotion service** (Service 4). Autoposting dispatches a render job, tracks progress via polling, and receives the final video via a webhook callback.
+
+### Compositions and output dimensions
+
+| Composition | Resolution | Platform targets |
+|-------------|-----------|-----------------|
+| `clip-vertical` | 1080×1920 | TikTok, Instagram Reels, YouTube Shorts |
+| `clip-horizontal` | 1920×1080 | YouTube, LinkedIn |
+| `clip-square` | 1080×1080 | Instagram feed, LinkedIn square |
+
+### Progress tracking
+
+| Stage | Progress |
+|-------|----------|
+| Job created | 0% |
+| Rendering (Remotion) | 10–94% |
+| Render complete | 95% |
+| R2 upload done | 100% |
+
+Poll `GET /clips/:id` to track processing status. The `clips[].renderStatus` field on each candidate reflects the per-render state.
+
+### Submitting a render
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/clips/:clipId/render \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "candidateId": "candidate_id",
+    "layout": "speaker-focus",
+    "aspectRatio": "9:16",
+    "captionPresetId": "bold-white"
+  }'
+```
+
+```typescript TypeScript
+const res = await fetch(`https://api.autoposting.ai/clips/${clipId}/render`, {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    candidateId: "candidate_id",
+    layout: "speaker-focus",
+    aspectRatio: "9:16",
+    captionPresetId: "bold-white",
+  }),
+});
+const { data } = await res.json();
+// data.jobId — track progress via GET /clips/:clipId
+```
+</CodeGroup>
+
+---
+
+## Credit Cost
+
+Credits are deducted **only on successful render completion**. Failed renders do not consume credits.
+
+- Credit cost is calculated based on video duration and output resolution.
+- A `ClipJob` of type `render` tracks the `creditsCost` before rendering begins.
+- If the render job is stale for more than 24 hours, a cleanup cron automatically refunds the reserved credits.
+
+<Tip>
+  Use the brand's `clipTemplateDefaults` to pre-configure default caption presets, platform presets, and aspect ratios. This saves configuration time when generating many clips from the same brand.
+</Tip>
+
+---
+
+## Download and Publishing
+
+Once a render reaches 100% progress, the clip is available for download via an attachment-signed URL (forces browser download rather than inline playback).
+
+To publish a rendered clip directly to social platforms, use `POST /clips/:clipId/candidates/:candidateId/create-draft` to create a post draft pre-filled with the clip video.
+
+---
+
+## Clip Status Reference
+
+### Source clip status
+
+| Status | Description |
+|--------|-------------|
+| `uploading` | Multipart upload in progress |
+| `processing` | Transcription, scene detection, face tracking running |
+| `ready` | Candidates generated; ready for review and render |
+| `failed` | Processing pipeline failed |
+
+### Candidate render status
+
+| Status | Description |
+|--------|-------------|
+| `generated` | AI-generated candidate, not yet rendered |
+| `selected` | User selected for rendering |
+| `rendering` | Render job dispatched and running |
+| `completed` | Render finished; download URL available |
+| `failed` | Render failed; no credits consumed |
+| `rejected` | Manually rejected by user |
+
+---
+
+## API Reference
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/clips/upload/initiate` | Start multipart upload, get presigned URLs |
+| `POST` | `/clips/upload/complete` | Complete multipart upload |
+| `POST` | `/clips/import-url` | Import video from URL |
+| `GET` | `/clips` | List clips for the brand |
+| `GET` | `/clips/:id` | Get clip with all candidates and render status |
+| `POST` | `/clips/:id/render` | Submit a render job for a candidate |
+| `GET` | `/clips/:id/download` | Get attachment-signed download URL |
+| `DELETE` | `/clips/:id` | Delete clip and all associated render jobs |
+
+---
+
+## Related Resources
+
+<CardGroup cols={2}>
+  <Card title="Posts" icon="paper-plane" href="/concepts/posts">
+    Publish rendered clips as scheduled posts across platforms.
+  </Card>
+  <Card title="Brands" icon="building" href="/concepts/brands">
+    Set default clip templates and aspect ratios per brand.
+  </Card>
+  <Card title="Carousels" icon="images" href="/concepts/carousels">
+    Turn topics into multi-slide carousels instead of video clips.
+  </Card>
+  <Card title="API Reference" icon="code" href="/api-reference/clips">
+    Full parameter reference for upload, render, and download endpoints.
+  </Card>
+</CardGroup>

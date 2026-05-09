@@ -1,0 +1,248 @@
+---
+title: "API Keys"
+sidebarTitle: "API Keys"
+description: "Create, list, update, and revoke API keys for programmatic access to the Autoposting.ai API."
+---
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api-keys` | Create an API key |
+| `GET` | `/api-keys` | List API keys |
+| `PATCH` | `/api-keys/:keyId` | Update an API key |
+| `DELETE` | `/api-keys/:keyId` | Revoke an API key |
+
+---
+
+## Overview
+
+API keys provide long-lived, programmatic access to the API without user sessions. They are:
+
+- **Org-scoped** — keys belong to the active organization
+- **Scope-limited** — each key is issued with specific permission scopes
+- **Billing-enforced** — keys respect the same billing checks as session tokens
+- **Restricted** — keys cannot perform team or org management operations
+
+Use API keys for server-to-server integrations, CI/CD pipelines, and automation scripts.
+
+<Warning>
+  The full API key value is only returned **once** at creation time. Store it securely immediately — it cannot be retrieved again.
+</Warning>
+
+---
+
+## Create API Key
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/api-keys \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "CI/CD Pipeline Key",
+    "scopes": ["posts:read", "posts:write", "brands:read"]
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/api-keys', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer sess_abc123xyz',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    name: 'CI/CD Pipeline Key',
+    scopes: ['posts:read', 'posts:write', 'brands:read'],
+  }),
+});
+const data = await response.json();
+// Save data.data.key — it will not be shown again
+const apiKey = data.data.key;
+```
+</CodeGroup>
+
+**Request Body**
+
+<ParamField body="name" type="string" required>
+  Human-readable label for the key (e.g., `"Production Server"`, `"Analytics Script"`).
+</ParamField>
+
+<ParamField body="scopes" type="string[]" required>
+  Permission scopes granted to this key.
+
+  **Available scopes:**
+
+  | Scope | Description |
+  |-------|-------------|
+  | `posts:read` | Read posts |
+  | `posts:write` | Create and update posts |
+  | `brands:read` | Read brands |
+  | `brands:write` | Create and update brands |
+  | `clips:read` | Read clips |
+  | `clips:write` | Upload and manage clips |
+  | `carousels:read` | Read carousels |
+  | `carousels:write` | Create and update carousels |
+  | `agents:read` | Read agents and runs |
+  | `agents:write` | Create and manage agents |
+  | `kbs:read` | Read knowledge bases |
+  | `kbs:write` | Create and manage knowledge bases |
+  | `usage:read` | Read usage statistics |
+</ParamField>
+
+<ParamField body="expiresAt" type="string">
+  ISO 8601 expiry datetime. If omitted, the key does not expire.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "key_01HXYZ",
+    "name": "CI/CD Pipeline Key",
+    "key": "ap_live_abc123xyz789...",
+    "scopes": ["posts:read", "posts:write", "brands:read"],
+    "expiresAt": null,
+    "createdAt": "2024-01-01T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+<Note>
+  The `key` field contains the full API key value and is **only present in the create response**. All subsequent list/get responses return only the key ID and metadata.
+</Note>
+
+---
+
+## List API Keys
+
+<CodeGroup>
+```bash cURL
+curl https://api.autoposting.ai/api-keys \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/api-keys', {
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": [
+    {
+      "id": "key_01HXYZ",
+      "name": "CI/CD Pipeline Key",
+      "keyHint": "ap_live_abc1...xyz7",
+      "scopes": ["posts:read", "posts:write", "brands:read"],
+      "lastUsedAt": "2024-01-10T08:00:00Z",
+      "expiresAt": null,
+      "createdAt": "2024-01-01T00:00:00Z"
+    }
+  ]
+}
+```
+</ResponseExample>
+
+The `keyHint` field shows a truncated version of the key for identification purposes.
+
+---
+
+## Update API Key
+
+`PATCH /api-keys/:keyId`
+
+Update the name or expiry of an existing key. Scopes cannot be changed after creation — revoke and recreate the key instead.
+
+<ParamField body="name" type="string">
+  New display name.
+</ParamField>
+
+<ParamField body="expiresAt" type="string">
+  New expiry datetime. Set to `null` to remove expiry.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "key_01HXYZ",
+    "name": "Updated Key Name",
+    "scopes": ["posts:read", "posts:write", "brands:read"],
+    "expiresAt": "2025-01-01T00:00:00Z",
+    "updatedAt": "2024-01-10T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Revoke API Key
+
+`DELETE /api-keys/:keyId`
+
+Immediately invalidates the key. Any in-flight requests using this key will receive `401 Unauthorized`.
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE https://api.autoposting.ai/api-keys/key_01HXYZ \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+await fetch('https://api.autoposting.ai/api-keys/key_01HXYZ', {
+  method: 'DELETE',
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {}
+}
+```
+</ResponseExample>
+
+---
+
+## Using API Keys
+
+Pass the API key in the `Authorization` header exactly like a session token:
+
+```http
+Authorization: Bearer ap_live_abc123xyz789...
+```
+
+Or using the dedicated header:
+
+```http
+x-api-key: ap_live_abc123xyz789...
+```
+
+<CodeGroup>
+```bash cURL
+curl https://api.autoposting.ai/posts \
+  -H "Authorization: Bearer ap_live_abc123xyz789..."
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/posts', {
+  headers: {
+    'Authorization': 'Bearer ap_live_abc123xyz789...',
+  },
+});
+```
+</CodeGroup>

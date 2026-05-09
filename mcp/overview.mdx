@@ -1,0 +1,165 @@
+---
+title: "MCP Server Overview"
+sidebarTitle: "Overview"
+description: "The social-mcp-server exposes 25 tools over the Model Context Protocol, enabling AI assistants to manage brands, posts, and OAuth tokens without a browser or CLI session."
+---
+
+## What is the MCP Server?
+
+`social-mcp-server` (v0.3.0) is a [Model Context Protocol](https://modelcontextprotocol.io) server that gives AI assistants — Claude, Cursor, and any MCP-compatible client — direct, structured access to the Autoposting.ai platform.
+
+Instead of writing shell commands or HTTP requests, the AI calls typed tools with validated inputs and receives structured responses. Every tool is backed by the same REST API used by the CLI and the web app.
+
+<CardGroup cols={2}>
+  <Card title="25 Tools" icon="wrench">
+    Brands, posts, OAuth tokens, org management, and content trackers — all as first-class MCP tools.
+  </Card>
+  <Card title="Zod Validation" icon="shield-check">
+    Every tool input is validated with a Zod schema before any backend request is made.
+  </Card>
+  <Card title="Stateless Design" icon="rotate">
+    No sessions or caches between invocations. The API key is the sole credential.
+  </Card>
+  <Card title="Actionable Errors" icon="triangle-exclamation">
+    Backend connection failures return human-readable hints, not raw HTTP errors.
+  </Card>
+</CardGroup>
+
+---
+
+## Architecture
+
+```
+AI Assistant (Claude / Cursor / …)
+        │
+        │  JSON-RPC over stdin / stdout
+        ▼
+social-mcp-server  (Bun process)
+        │
+        │  HTTP  x-api-key header
+        ▼
+Autoposting.ai Backend  (:3111 local | api.autoposting.ai)
+        │
+        ├── X / Twitter
+        ├── LinkedIn
+        ├── YouTube
+        ├── Instagram
+        └── Threads
+```
+
+The server uses the **stdio transport** — JSON-RPC messages exchanged over the subprocess's stdin and stdout. Each client connection spawns a fresh server process. Configuration is loaded once at startup; the process exits when stdin closes.
+
+---
+
+## Protocol Details
+
+| Property | Value |
+|----------|-------|
+| Package | `social-mcp-server` |
+| Version | `0.3.0` |
+| Runtime | Bun |
+| Language | TypeScript |
+| Protocol | MCP `2024-11-05` |
+| Transport | stdio JSON-RPC |
+| Validation | Zod input schemas |
+| Auth | `x-api-key` header on every backend request |
+
+---
+
+## Initialization Handshake
+
+Every client must complete the MCP handshake before calling tools:
+
+```json
+// 1. Client → Server
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "initialize",
+  "params": {
+    "protocolVersion": "2024-11-05",
+    "capabilities": {},
+    "clientInfo": { "name": "claude-code", "version": "1.0" }
+  }
+}
+
+// 2. Server → Client
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "serverInfo": { "name": "social-mcp-server", "version": "0.3.0" },
+    "protocolVersion": "2024-11-05",
+    "capabilities": { "tools": {} }
+  }
+}
+
+// 3. Client → Server  (notification — no id field)
+{
+  "jsonrpc": "2.0",
+  "method": "notifications/initialized"
+}
+```
+
+After step 3 the server is ready to handle `tools/list` and `tools/call` requests.
+
+---
+
+## Tools at a Glance
+
+All 25 tools use the `social_` prefix and are organized into six domains:
+
+| Domain | Tools | Count |
+|--------|-------|-------|
+| Brand management | `list_brands`, `create_brand`, `get_brand`, `delete_brand` | 4 |
+| Post management | `create_post`, `list_posts`, `get_post`, `publish_post`, `delete_post`, `retry_post`, `schedule_post`, `cancel_schedule` | 8 |
+| Authentication | `auth_status`, `store_token` | 2 |
+| Organization & workflow | `status`, `get_tracker` | 2 |
+| Token operations | list, refresh, revoke | 3 |
+| Organization management | CRUD operations | 6 |
+
+See the [Tools Reference](/mcp/tools) for full input schemas and examples.
+
+---
+
+## Error Handling
+
+### Backend Unreachable
+
+When the backend returns no response (connection refused, status 0), the server returns an actionable text response:
+
+```
+Error: backend unreachable (status 0).
+Check that SOCIAL_API_URL is correct and the backend is running.
+```
+
+This guides the AI to surface a useful suggestion rather than a cryptic network error.
+
+### Invalid Inputs
+
+Inputs that fail Zod validation return a structured MCP error before any HTTP request is made:
+
+```json
+{
+  "isError": true,
+  "content": [
+    {
+      "type": "text",
+      "text": "Invalid input: brandSlug is required"
+    }
+  ]
+}
+```
+
+---
+
+## Session Model
+
+The server is **stateless per invocation**:
+
+1. Client spawns `bun run mcp/src/index.ts` as a subprocess
+2. Server reads config from env vars or `~/.social/config.toml`
+3. Server processes all tool calls for the lifetime of the process
+4. Process exits when stdin closes (client disconnects)
+
+No tokens, caches, or state persist between separate invocations. This means each AI session starts from a clean slate.

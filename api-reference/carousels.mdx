@@ -1,0 +1,372 @@
+---
+title: "Carousels"
+sidebarTitle: "Carousels"
+description: "Create, manage, and AI-generate carousel posts for LinkedIn and other platforms."
+---
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/carousels` | Create a carousel |
+| `GET` | `/carousels` | List carousels |
+| `GET` | `/carousels/:id` | Get a carousel |
+| `PATCH` | `/carousels/:id` | Update a carousel |
+| `DELETE` | `/carousels/:id` | Delete a carousel |
+| `POST` | `/carousels/generate` | AI-generate carousel content |
+| `POST` | `/carousels/:id/generate-design` | Generate carousel design |
+| `POST` | `/carousels/:id/refine-design` | Refine carousel design with AI |
+| `POST` | `/carousels/:carouselId/assets` | Upload carousel assets |
+| `POST` | `/carousels/:carouselId/create-draft` | Create a post draft from carousel |
+
+---
+
+## Create Carousel
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/carousels \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "brandSlug": "acme-corp",
+    "title": "5 Growth Hacks for 2025",
+    "slides": [
+      { "title": "Hook", "body": "Most founders ignore this..." },
+      { "title": "Tip #1", "body": "Build in public" }
+    ]
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/carousels', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer sess_abc123xyz',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    brandSlug: 'acme-corp',
+    title: '5 Growth Hacks for 2025',
+    slides: [
+      { title: 'Hook', body: 'Most founders ignore this...' },
+      { title: 'Tip #1', body: 'Build in public' },
+    ],
+  }),
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+**Request Body**
+
+<ParamField body="brandSlug" type="string" required>
+  Slug of the brand this carousel belongs to.
+</ParamField>
+
+<ParamField body="title" type="string" required>
+  Internal title for the carousel.
+</ParamField>
+
+<ParamField body="slides" type="object[]">
+  <Expandable title="Slide Object">
+    <ParamField body="title" type="string">
+      Slide headline text.
+    </ParamField>
+    <ParamField body="body" type="string">
+      Slide body text.
+    </ParamField>
+    <ParamField body="imageUrl" type="string">
+      Background or inline image URL.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "car_01HXYZ",
+    "brandSlug": "acme-corp",
+    "title": "5 Growth Hacks for 2025",
+    "slides": [
+      { "id": "slide_01", "title": "Hook", "body": "Most founders ignore this...", "order": 0 },
+      { "id": "slide_02", "title": "Tip #1", "body": "Build in public", "order": 1 }
+    ],
+    "status": "draft",
+    "createdAt": "2024-01-01T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## List Carousels
+
+<CodeGroup>
+```bash cURL
+curl "https://api.autoposting.ai/carousels?brandSlug=acme-corp&limit=20&offset=0" \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch(
+  'https://api.autoposting.ai/carousels?brandSlug=acme-corp&limit=20',
+  { headers: { 'Authorization': 'Bearer sess_abc123xyz' } }
+);
+const data = await response.json();
+```
+</CodeGroup>
+
+<ParamField query="brandSlug" type="string">
+  Filter by brand slug.
+</ParamField>
+
+<ParamField query="limit" type="number">
+  Items per page. Default: `50`, max: `100`.
+</ParamField>
+
+<ParamField query="offset" type="number">
+  Items to skip. Default: `0`.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "carousels": [
+      {
+        "id": "car_01HXYZ",
+        "title": "5 Growth Hacks for 2025",
+        "brandSlug": "acme-corp",
+        "slideCount": 6,
+        "status": "draft",
+        "createdAt": "2024-01-01T00:00:00Z"
+      }
+    ],
+    "total": 1
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Get Carousel
+
+`GET /carousels/:id`
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "car_01HXYZ",
+    "brandSlug": "acme-corp",
+    "title": "5 Growth Hacks for 2025",
+    "slides": [
+      {
+        "id": "slide_01",
+        "title": "Hook",
+        "body": "Most founders ignore this...",
+        "imageUrl": null,
+        "order": 0
+      }
+    ],
+    "design": null,
+    "status": "draft",
+    "createdAt": "2024-01-01T00:00:00Z",
+    "updatedAt": "2024-01-01T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Update Carousel
+
+`PATCH /carousels/:id`
+
+<ParamField body="title" type="string">
+  Updated title.
+</ParamField>
+
+<ParamField body="slides" type="object[]">
+  Full replacement of slides array. Order is determined by array index.
+</ParamField>
+
+---
+
+## Delete Carousel
+
+`DELETE /carousels/:id`
+
+---
+
+## AI Generate Carousel
+
+`POST /carousels/generate`
+
+Generate a full carousel (slides, structure, copy) from a prompt using AI.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/carousels/generate \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "brandSlug": "acme-corp",
+    "topic": "How to grow a LinkedIn audience from 0 to 10k",
+    "slideCount": 8,
+    "tone": "professional"
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/carousels/generate', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer sess_abc123xyz',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    brandSlug: 'acme-corp',
+    topic: 'How to grow a LinkedIn audience from 0 to 10k',
+    slideCount: 8,
+    tone: 'professional',
+  }),
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ParamField body="brandSlug" type="string" required>
+  Brand to generate the carousel for.
+</ParamField>
+
+<ParamField body="topic" type="string" required>
+  Topic or prompt for the carousel.
+</ParamField>
+
+<ParamField body="slideCount" type="number">
+  Number of slides to generate. Default: `6`.
+</ParamField>
+
+<ParamField body="tone" type="string">
+  Writing tone: `professional`, `casual`, `educational`, `inspirational`.
+</ParamField>
+
+<Note>
+  This operation consumes AI credits.
+</Note>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "car_02HXYZ",
+    "title": "How to grow a LinkedIn audience from 0 to 10k",
+    "slides": [
+      { "id": "slide_01", "title": "The truth about LinkedIn growth", "body": "...", "order": 0 }
+    ],
+    "status": "draft"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Generate Design
+
+`POST /carousels/:id/generate-design`
+
+Generate a visual design for the carousel based on the slides content and brand settings.
+
+<ParamField body="template" type="string">
+  Design template to use.
+</ParamField>
+
+<ParamField body="colorScheme" type="string">
+  Color scheme override (e.g., `dark`, `light`, `brand`).
+</ParamField>
+
+---
+
+## Refine Design
+
+`POST /carousels/:id/refine-design`
+
+Use AI to iteratively refine an existing carousel design.
+
+<ParamField body="instructions" type="string" required>
+  Natural language instructions for refinement (e.g., "make the fonts larger and use a darker background").
+</ParamField>
+
+---
+
+## Upload Assets
+
+`POST /carousels/:carouselId/assets`
+
+Upload images or other media to attach to carousel slides.
+
+Use `multipart/form-data` encoding.
+
+<ParamField body="file" type="file" required>
+  File to upload (image formats: JPEG, PNG, WebP).
+</ParamField>
+
+<ParamField body="slideId" type="string">
+  Associate the asset with a specific slide ID.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "assetId": "asset_01HXYZ",
+    "url": "https://cdn.autoposting.ai/assets/asset_01HXYZ.png"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Create Post Draft from Carousel
+
+`POST /carousels/:carouselId/create-draft`
+
+Renders the carousel as a PDF/image set and creates a post draft pre-populated with the media.
+
+<ParamField body="brandSlug" type="string" required>
+  Brand to create the draft under.
+</ParamField>
+
+<ParamField body="platforms" type="string[]">
+  Target platforms for the draft post. Default: `["linkedin"]`.
+</ParamField>
+
+<ParamField body="caption" type="string">
+  Caption text for the post draft.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "postId": "post_01HXYZ",
+    "status": "draft",
+    "mediaUrls": ["https://cdn.autoposting.ai/carousels/car_01HXYZ_slide_01.png"]
+  }
+}
+```
+</ResponseExample>

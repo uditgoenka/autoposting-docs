@@ -1,0 +1,348 @@
+---
+title: "Billing"
+sidebarTitle: "Billing"
+description: "Manage subscriptions, credits, plan changes, billing history, and the customer portal."
+---
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/billing/checkout` | Create checkout session |
+| `POST` | `/billing/verify-checkout` | Verify checkout and activate trial |
+| `GET` | `/billing/status` | Get current billing status |
+| `POST` | `/billing/change-plan` | Change subscription plan |
+| `DELETE` | `/billing/change-plan` | Cancel a pending plan change |
+| `POST` | `/billing/portal-session` | Create billing portal session |
+| `GET` | `/billing/history` | Get billing history |
+| `POST` | `/billing/credits/purchase` | Purchase additional credits |
+| `GET` | `/billing/credits` | Get credit balance |
+| `GET` | `/billing/credit-summary` | Get detailed credit summary |
+
+---
+
+## Checkout
+
+`POST /billing/checkout`
+
+Creates a mixed checkout: a **$1 setup fee** plus a subscription with a **3-day free trial**.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/billing/checkout \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "planId": "plan_pro",
+    "successUrl": "https://app.acme.com/billing/success",
+    "cancelUrl": "https://app.acme.com/billing/cancel"
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/billing/checkout', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer sess_abc123xyz',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    planId: 'plan_pro',
+    successUrl: 'https://app.acme.com/billing/success',
+    cancelUrl: 'https://app.acme.com/billing/cancel',
+  }),
+});
+const data = await response.json();
+// Redirect user to data.data.checkoutUrl
+```
+</CodeGroup>
+
+<ParamField body="planId" type="string" required>
+  ID of the subscription plan to purchase.
+</ParamField>
+
+<ParamField body="successUrl" type="string" required>
+  URL to redirect to after successful checkout.
+</ParamField>
+
+<ParamField body="cancelUrl" type="string" required>
+  URL to redirect to if checkout is cancelled.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "checkoutUrl": "https://checkout.dodopayments.com/c/pay_abc123",
+    "sessionId": "cs_abc123"
+  }
+}
+```
+</ResponseExample>
+
+<Note>
+  The $1 setup fee is automatically detected and refunded by the DodoPayments webhook handler after checkout completes.
+</Note>
+
+---
+
+## Verify Checkout
+
+`POST /billing/verify-checkout`
+
+Call this after the user returns from checkout to confirm payment and activate the trial state.
+
+<ParamField body="sessionId" type="string" required>
+  Checkout session ID returned from the checkout endpoint.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "status": "trialing",
+    "trialEnd": "2024-01-04T00:00:00Z",
+    "planId": "plan_pro"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Get Billing Status
+
+`GET /billing/status`
+
+<CodeGroup>
+```bash cURL
+curl https://api.autoposting.ai/billing/status \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/billing/status', {
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "status": "active",
+    "planId": "plan_pro",
+    "planName": "Pro",
+    "isTrialing": false,
+    "trialEnd": null,
+    "currentPeriodEnd": "2024-02-01T00:00:00Z",
+    "cancelAtPeriodEnd": false,
+    "pendingPlanChange": null
+  }
+}
+```
+
+```json Trialing
+{
+  "success": true,
+  "data": {
+    "status": "trialing",
+    "planId": "plan_pro",
+    "planName": "Pro",
+    "isTrialing": true,
+    "trialEnd": "2024-01-04T00:00:00Z",
+    "currentPeriodEnd": "2024-02-01T00:00:00Z"
+  }
+}
+```
+
+```json Suspended
+{
+  "success": true,
+  "data": {
+    "status": "suspended",
+    "planId": null,
+    "isTrialing": false
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Change Plan
+
+`POST /billing/change-plan`
+
+Schedule a plan change at the end of the current billing period.
+
+<ParamField body="planId" type="string" required>
+  New plan ID to switch to.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "currentPlanId": "plan_pro",
+    "pendingPlanId": "plan_business",
+    "effectiveAt": "2024-02-01T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+### Cancel Pending Plan Change
+
+`DELETE /billing/change-plan`
+
+Reverts a scheduled plan change before it takes effect.
+
+---
+
+## Billing Portal
+
+`POST /billing/portal-session`
+
+Create a Stripe/DodoPayments customer portal session for self-serve billing management (update payment method, view invoices, cancel subscription).
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "portalUrl": "https://billing.dodopayments.com/p/session_abc123"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Billing History
+
+`GET /billing/history`
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "invoices": [
+      {
+        "id": "inv_abc123",
+        "amount": 4900,
+        "currency": "usd",
+        "status": "paid",
+        "description": "Pro Plan - January 2024",
+        "paidAt": "2024-01-01T00:00:00Z",
+        "invoiceUrl": "https://..."
+      }
+    ]
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Credits
+
+### Get Credit Balance
+
+`GET /billing/credits`
+
+<CodeGroup>
+```bash cURL
+curl https://api.autoposting.ai/billing/credits \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/billing/credits', {
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "balance": 450,
+    "monthlyAllocation": 500,
+    "resetAt": "2024-02-01T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+### Get Detailed Credit Summary
+
+`GET /billing/credit-summary`
+
+Detailed breakdown of credit usage by operation type.
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "balance": 450,
+    "monthlyAllocation": 500,
+    "used": 50,
+    "breakdown": {
+      "clips": 30,
+      "aiGeneration": 15,
+      "other": 5
+    },
+    "resetAt": "2024-02-01T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+### Purchase Credits
+
+`POST /billing/credits/purchase`
+
+Purchase additional credits on top of the monthly allocation.
+
+<ParamField body="amount" type="number" required>
+  Number of credits to purchase.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "purchased": 100,
+    "newBalance": 550,
+    "chargedAmount": 999,
+    "currency": "usd"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Billing Error Reference
+
+| HTTP Status | Error Code | Meaning |
+|-------------|-----------|---------|
+| `402` | `insufficient_credits` | Not enough credits for the requested operation |
+| `403` | `billing_suspended` | Subscription expired, cancelled, or past due |
+
+<Warning>
+  All API mutation endpoints enforce billing status. Organizations with `billing_suspended` will receive `HTTP 403` on every write operation until the subscription is restored.
+</Warning>

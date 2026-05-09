@@ -1,0 +1,147 @@
+{
+  "$schema": "https://mintlify.com/schema.json",
+  "name": "Autoposting",
+  "logo": {
+    "light": "/logo/light.svg",
+    "dark": "/logo/dark.svg"
+  },
+  "favicon": "/favicon.svg",
+  "colors": {
+    "primary": "#6366F1",
+    "light": "#818CF8",
+    "dark": "#4F46E5",
+    "background": {
+      "dark": "#0F0F11"
+    }
+  },
+  "theme": "quill",
+  "layout": "sidenav",
+  "sidebar": {
+    "items": "border"
+  },
+  "rounded": "default",
+  "topbar": {
+    "style": "default"
+  },
+  "tabs": [
+    { "name": "API Reference", "url": "api-reference" },
+    { "name": "CLI", "url": "cli" },
+    { "name": "MCP", "url": "mcp" },
+    { "name": "SDKs", "url": "sdks" },
+    { "name": "Changelog", "url": "changelog" }
+  ],
+  "navigation": [
+    {
+      "group": "Getting Started",
+      "pages": ["introduction", "quickstart", "authentication"]
+    },
+    {
+      "group": "Core Concepts",
+      "pages": [
+        "concepts/brands",
+        "concepts/posts",
+        "concepts/platforms",
+        "concepts/clips",
+        "concepts/carousels",
+        "concepts/agents",
+        "concepts/knowledge-base",
+        "concepts/webhooks"
+      ]
+    },
+    {
+      "group": "Overview",
+      "pages": ["api-reference/overview"]
+    },
+    {
+      "group": "Auth",
+      "pages": ["api-reference/auth"]
+    },
+    {
+      "group": "Brands",
+      "pages": ["api-reference/brands"]
+    },
+    {
+      "group": "Posts",
+      "pages": ["api-reference/posts"]
+    },
+    {
+      "group": "Clips",
+      "pages": ["api-reference/clips"]
+    },
+    {
+      "group": "Carousels",
+      "pages": ["api-reference/carousels"]
+    },
+    {
+      "group": "Agents",
+      "pages": ["api-reference/agents"]
+    },
+    {
+      "group": "Knowledge Base",
+      "pages": ["api-reference/knowledge-base"]
+    },
+    {
+      "group": "Billing",
+      "pages": ["api-reference/billing"]
+    },
+    {
+      "group": "Teams",
+      "pages": ["api-reference/teams"]
+    },
+    {
+      "group": "Organizations",
+      "pages": ["api-reference/organizations"]
+    },
+    {
+      "group": "Webhooks",
+      "pages": ["api-reference/webhooks"]
+    },
+    {
+      "group": "Notifications",
+      "pages": ["api-reference/notifications"]
+    },
+    {
+      "group": "API Keys",
+      "pages": ["api-reference/api-keys"]
+    },
+    {
+      "group": "Platform OAuth",
+      "pages": ["api-reference/platform-oauth"]
+    },
+    {
+      "group": "Usage & Features",
+      "pages": ["api-reference/usage"]
+    },
+    {
+      "group": "CLI",
+      "pages": ["cli/overview", "cli/installation", "cli/commands"]
+    },
+    {
+      "group": "MCP Server",
+      "pages": ["mcp/overview", "mcp/setup", "mcp/tools"]
+    },
+    {
+      "group": "SDKs",
+      "pages": ["sdks/typescript"]
+    },
+    {
+      "group": "Changelog",
+      "pages": ["changelog"]
+    }
+  ],
+  "footerSocials": {
+    "x": "https://x.com/autoposting_ai",
+    "github": "https://github.com/autoposting",
+    "linkedin": "https://linkedin.com/company/autoposting"
+  },
+  "feedback": {
+    "thumbsRating": true,
+    "suggestEdit": true
+  },
+  "api": {
+    "baseUrl": "https://api.autoposting.ai",
+    "auth": {
+      "method": "bearer"
+    }
+  }
+}

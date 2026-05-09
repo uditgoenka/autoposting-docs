@@ -1,0 +1,496 @@
+---
+title: "Knowledge Base"
+sidebarTitle: "Knowledge Base"
+description: "Manage knowledge bases, upload documents, run semantic search, and generate AI content ideas grounded in your content."
+---
+
+## Endpoints
+
+### KB Management
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/kbs` | Create a knowledge base |
+| `GET` | `/kbs` | List knowledge bases |
+| `GET` | `/kbs/:id` | Get a knowledge base |
+| `PATCH` | `/kbs/:id` | Update a knowledge base |
+| `DELETE` | `/kbs/:id` | Delete a knowledge base |
+| `POST` | `/kbs/:id/search` | Semantic search within a KB |
+| `GET` | `/kbs/:id/graph` | Get KB knowledge graph |
+
+### Documents
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/kbs/:id/docs/upload` | Upload a document |
+| `POST` | `/kbs/:id/docs/ingest-url` | Ingest document from URL |
+| `GET` | `/kbs/:id/docs` | List documents in a KB |
+| `GET` | `/kbs/:id/docs/:docId` | Get a document |
+| `GET` | `/kbs/:id/docs/:docId/file-access` | Get signed URL for document file |
+| `POST` | `/kbs/:id/docs/:docId/chunks` | Search chunks within a document |
+| `DELETE` | `/kbs/:id/docs/:docId` | Delete a document |
+
+### Ideas
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/kbs/:id/generate-ideas` | Generate content ideas from KB |
+| `POST` | `/ideas/generate-topic` | Generate ideas from a topic |
+| `POST` | `/ideas/enrich` | Enrich an idea with AI |
+| `GET` | `/ideas/enrich/:jobId` | Get enrichment job result |
+| `GET` | `/ideas` | List generated ideas |
+| `PATCH` | `/ideas/:id` | Update an idea |
+| `DELETE` | `/ideas/:id` | Delete an idea |
+
+---
+
+## Create Knowledge Base
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/kbs \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Acme Product Docs",
+    "description": "Internal documentation and blog posts"
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/kbs', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer sess_abc123xyz',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    name: 'Acme Product Docs',
+    description: 'Internal documentation and blog posts',
+  }),
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ParamField body="name" type="string" required>
+  Display name for the knowledge base.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Optional description.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "kb_01HXYZ",
+    "name": "Acme Product Docs",
+    "description": "Internal documentation and blog posts",
+    "documentCount": 0,
+    "createdAt": "2024-01-01T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## List Knowledge Bases
+
+<CodeGroup>
+```bash cURL
+curl https://api.autoposting.ai/kbs \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/kbs', {
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": [
+    {
+      "id": "kb_01HXYZ",
+      "name": "Acme Product Docs",
+      "documentCount": 12,
+      "createdAt": "2024-01-01T00:00:00Z"
+    }
+  ]
+}
+```
+</ResponseExample>
+
+---
+
+## Semantic Search
+
+`POST /kbs/:id/search`
+
+Run a semantic (vector) search across all documents in the knowledge base.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/kbs/kb_01HXYZ/search \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "product pricing strategy",
+    "limit": 5
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/kbs/kb_01HXYZ/search', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer sess_abc123xyz',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({ query: 'product pricing strategy', limit: 5 }),
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ParamField body="query" type="string" required>
+  Natural language search query.
+</ParamField>
+
+<ParamField body="limit" type="number">
+  Number of results to return. Default: `10`.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "results": [
+      {
+        "documentId": "doc_01HXYZ",
+        "documentName": "Pricing Guide 2024.pdf",
+        "chunk": "Our tiered pricing model starts at $29/month...",
+        "score": 0.94
+      }
+    ]
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Get KB Graph
+
+`GET /kbs/:id/graph`
+
+Returns the knowledge graph for the KB — entities, relationships, and concept clusters extracted from documents.
+
+---
+
+## Upload Document
+
+`POST /kbs/:id/docs/upload`
+
+Upload a file to the knowledge base. Use `multipart/form-data`.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/kbs/kb_01HXYZ/docs/upload \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -F "file=@/path/to/doc.pdf"
+```
+
+```typescript TypeScript
+const formData = new FormData();
+formData.append('file', fileBlob, 'doc.pdf');
+
+const response = await fetch('https://api.autoposting.ai/kbs/kb_01HXYZ/docs/upload', {
+  method: 'POST',
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+  body: formData,
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ParamField body="file" type="file" required>
+  Document file. Supported formats: PDF, DOCX, TXT, MD.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "doc_01HXYZ",
+    "name": "doc.pdf",
+    "status": "processing",
+    "createdAt": "2024-01-01T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+<Note>
+  Documents are processed asynchronously. The `status` field transitions from `processing` → `indexed` when ready for search.
+</Note>
+
+---
+
+## Ingest Document from URL
+
+`POST /kbs/:id/docs/ingest-url`
+
+Fetch and ingest a document from a public URL (web page, PDF link, etc.).
+
+<ParamField body="url" type="string" required>
+  Public URL of the document or web page.
+</ParamField>
+
+<ParamField body="name" type="string">
+  Override the document name (defaults to page title or filename).
+</ParamField>
+
+---
+
+## List Documents
+
+`GET /kbs/:id/docs`
+
+<ParamField query="limit" type="number">Items per page. Default: `50`.</ParamField>
+<ParamField query="offset" type="number">Items to skip. Default: `0`.</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "documents": [
+      {
+        "id": "doc_01HXYZ",
+        "name": "Pricing Guide 2024.pdf",
+        "status": "indexed",
+        "chunkCount": 24,
+        "createdAt": "2024-01-01T00:00:00Z"
+      }
+    ],
+    "total": 1
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Get Document
+
+`GET /kbs/:id/docs/:docId`
+
+---
+
+## Get Document File Access
+
+`GET /kbs/:id/docs/:docId/file-access`
+
+Returns a time-limited signed URL to download the original document file.
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "url": "https://storage.autoposting.ai/docs/doc_01HXYZ.pdf?signature=...",
+    "expiresAt": "2024-01-01T01:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Search Document Chunks
+
+`POST /kbs/:id/docs/:docId/chunks`
+
+Search within a specific document's chunks.
+
+<ParamField body="query" type="string" required>
+  Search query.
+</ParamField>
+
+---
+
+## Delete Document
+
+`DELETE /kbs/:id/docs/:docId`
+
+---
+
+## Generate Ideas from KB
+
+`POST /kbs/:id/generate-ideas`
+
+Generate content ideas grounded in the knowledge base using AI. Persists the generated ideas and refunds credits if the agent returns a degraded result.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/kbs/kb_01HXYZ/generate-ideas \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "brandSlug": "acme-corp",
+    "count": 5,
+    "platforms": ["linkedin"]
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/kbs/kb_01HXYZ/generate-ideas', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer sess_abc123xyz',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    brandSlug: 'acme-corp',
+    count: 5,
+    platforms: ['linkedin'],
+  }),
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ParamField body="brandSlug" type="string" required>
+  Brand to generate ideas for.
+</ParamField>
+
+<ParamField body="count" type="number">
+  Number of ideas to generate. Default: `5`.
+</ParamField>
+
+<ParamField body="platforms" type="string[]">
+  Target platforms to tailor ideas for.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "ideas": [
+      {
+        "id": "idea_01HXYZ",
+        "title": "The real cost of bad onboarding",
+        "summary": "A LinkedIn post exploring churn data from your docs...",
+        "platform": "linkedin",
+        "sourceDocumentIds": ["doc_01HXYZ"]
+      }
+    ]
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Generate Ideas from Topic
+
+`POST /ideas/generate-topic`
+
+Generate ideas from a freeform topic without a knowledge base.
+
+<ParamField body="topic" type="string" required>
+  Topic to generate ideas around.
+</ParamField>
+
+<ParamField body="brandSlug" type="string" required>
+  Brand to generate ideas for.
+</ParamField>
+
+<ParamField body="count" type="number">
+  Number of ideas. Default: `5`.
+</ParamField>
+
+---
+
+## Enrich Idea
+
+`POST /ideas/enrich`
+
+Expand a short idea into a full post draft using AI. Returns a job ID for async retrieval.
+
+<ParamField body="ideaId" type="string" required>
+  ID of the idea to enrich.
+</ParamField>
+
+<ParamField body="platform" type="string">
+  Platform to tailor the enriched content for.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "jobId": "enrich_job_01HXYZ"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Get Enrichment Result
+
+`GET /ideas/enrich/:jobId`
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "jobId": "enrich_job_01HXYZ",
+    "status": "completed",
+    "enrichedContent": "Most founders underestimate the cost of bad onboarding...",
+    "createdAt": "2024-01-01T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## List Ideas
+
+`GET /ideas`
+
+<ParamField query="brandSlug" type="string">Filter by brand.</ParamField>
+<ParamField query="limit" type="number">Default: `50`.</ParamField>
+<ParamField query="offset" type="number">Default: `0`.</ParamField>
+
+---
+
+## Update Idea
+
+`PATCH /ideas/:id`
+
+<ParamField body="title" type="string">Updated title.</ParamField>
+<ParamField body="summary" type="string">Updated summary.</ParamField>
+
+---
+
+## Delete Idea
+
+`DELETE /ideas/:id`

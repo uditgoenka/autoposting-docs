@@ -1,0 +1,346 @@
+---
+title: "Platform OAuth"
+sidebarTitle: "Platform OAuth"
+description: "Connect social media accounts via OAuth and manage platform tokens for X, LinkedIn, Instagram, Threads, and YouTube."
+---
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/oauth/:platform/authorize` | Get OAuth authorization URL |
+| `POST` | `/oauth/exchange` | Exchange OAuth code for tokens |
+| `GET` | `/brands/:slug/auth/status` | Get token status for all platforms |
+| `GET` | `/brands/:slug/tokens/:platform` | Get token details for a platform |
+| `POST` | `/brands/:slug/tokens` | Store a platform token |
+| `PATCH` | `/brands/:slug/tokens/:platform` | Refresh a platform token |
+| `DELETE` | `/brands/:slug/tokens/:platform/:platformUserId` | Delete a platform token |
+| `POST` | `/brands/:slug/tokens/:platform/:platformUserId/move` | Move token to another brand |
+| `PUT` | `/tokens/:tokenId/settings` | Update platform account settings |
+
+---
+
+## OAuth Flow
+
+Connecting a social account is a standard OAuth 2.0 redirect flow:
+
+1. Call `GET /oauth/:platform/authorize` to get the authorization URL
+2. Redirect the user to that URL
+3. The platform redirects back with a `code` parameter
+4. Call `POST /oauth/exchange` with the code to store the token
+
+---
+
+## Get Authorization URL
+
+`GET /oauth/:platform/authorize`
+
+<CodeGroup>
+```bash cURL
+curl "https://api.autoposting.ai/oauth/linkedin/authorize?brandSlug=acme-corp&redirectUri=https://app.acme.com/oauth/callback" \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const params = new URLSearchParams({
+  brandSlug: 'acme-corp',
+  redirectUri: 'https://app.acme.com/oauth/callback',
+});
+const response = await fetch(
+  `https://api.autoposting.ai/oauth/linkedin/authorize?${params}`,
+  { headers: { 'Authorization': 'Bearer sess_abc123xyz' } }
+);
+const data = await response.json();
+// Redirect user to data.data.authorizationUrl
+```
+</CodeGroup>
+
+**Path Parameters**
+
+<ParamField path="platform" type="string" required>
+  Platform to authorize: `x`, `linkedin`, `instagram`, `threads`, `youtube`.
+</ParamField>
+
+**Query Parameters**
+
+<ParamField query="brandSlug" type="string" required>
+  Brand to associate the connected account with.
+</ParamField>
+
+<ParamField query="redirectUri" type="string" required>
+  Your application's OAuth callback URL. Must be registered in the platform's developer settings.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "authorizationUrl": "https://www.linkedin.com/oauth/v2/authorization?client_id=...&state=abc123",
+    "state": "abc123"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Exchange OAuth Code
+
+`POST /oauth/exchange`
+
+Exchange the authorization code from the OAuth redirect for platform tokens.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/oauth/exchange \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "platform": "linkedin",
+    "code": "AQT...",
+    "brandSlug": "acme-corp",
+    "redirectUri": "https://app.acme.com/oauth/callback",
+    "state": "abc123"
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/oauth/exchange', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer sess_abc123xyz',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    platform: 'linkedin',
+    code: 'AQT...',
+    brandSlug: 'acme-corp',
+    redirectUri: 'https://app.acme.com/oauth/callback',
+    state: 'abc123',
+  }),
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ParamField body="platform" type="string" required>
+  Platform: `x`, `linkedin`, `instagram`, `threads`, `youtube`.
+</ParamField>
+
+<ParamField body="code" type="string" required>
+  Authorization code from the OAuth redirect callback.
+</ParamField>
+
+<ParamField body="brandSlug" type="string" required>
+  Brand to attach the token to.
+</ParamField>
+
+<ParamField body="redirectUri" type="string" required>
+  Must match the `redirectUri` used in the authorization step.
+</ParamField>
+
+<ParamField body="state" type="string">
+  State parameter from the authorization URL (for CSRF validation).
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "tokenId": "tok_01HXYZ",
+    "platform": "linkedin",
+    "platformUserId": "lin_abc123",
+    "platformUsername": "Jane Doe",
+    "brandSlug": "acme-corp",
+    "scopes": ["r_liteprofile", "w_member_social"],
+    "expiresAt": "2025-01-01T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Get Auth Status for Brand
+
+`GET /brands/:slug/auth/status`
+
+Returns connection status for all platforms on a brand — which are connected, which have expired tokens.
+
+<CodeGroup>
+```bash cURL
+curl https://api.autoposting.ai/brands/acme-corp/auth/status \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/brands/acme-corp/auth/status', {
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "x": {
+      "connected": true,
+      "tokenExpired": false,
+      "accounts": [
+        {
+          "platformUserId": "x_12345",
+          "username": "@acmecorp",
+          "tokenId": "tok_01HXYZ"
+        }
+      ]
+    },
+    "linkedin": {
+      "connected": true,
+      "tokenExpired": false,
+      "accounts": [
+        {
+          "platformUserId": "lin_abc123",
+          "username": "Acme Corp",
+          "tokenId": "tok_02HXYZ"
+        }
+      ]
+    },
+    "instagram": {
+      "connected": false,
+      "tokenExpired": false,
+      "accounts": []
+    },
+    "threads": {
+      "connected": false,
+      "tokenExpired": false,
+      "accounts": []
+    },
+    "youtube": {
+      "connected": false,
+      "tokenExpired": false,
+      "accounts": []
+    }
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Get Platform Token Details
+
+`GET /brands/:slug/tokens/:platform`
+
+<ParamField path="slug" type="string" required>Brand slug.</ParamField>
+<ParamField path="platform" type="string" required>Platform identifier.</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": [
+    {
+      "tokenId": "tok_01HXYZ",
+      "platformUserId": "x_12345",
+      "username": "@acmecorp",
+      "scopes": ["tweet.read", "tweet.write"],
+      "expiresAt": "2025-01-01T00:00:00Z",
+      "lastUsedAt": "2024-01-10T09:05:00Z",
+      "status": "active"
+    }
+  ]
+}
+```
+</ResponseExample>
+
+---
+
+## Store Platform Token
+
+`POST /brands/:slug/tokens`
+
+Manually store a platform token (for advanced integrations where the OAuth flow is handled externally).
+
+<ParamField body="platform" type="string" required>Platform identifier.</ParamField>
+<ParamField body="accessToken" type="string" required>Platform access token.</ParamField>
+<ParamField body="refreshToken" type="string">Platform refresh token (if applicable).</ParamField>
+<ParamField body="platformUserId" type="string" required>User/page ID on the platform.</ParamField>
+<ParamField body="expiresAt" type="string">Token expiry datetime.</ParamField>
+
+---
+
+## Refresh Platform Token
+
+`PATCH /brands/:slug/tokens/:platform`
+
+Triggers a token refresh using the stored refresh token.
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "tokenId": "tok_01HXYZ",
+    "expiresAt": "2025-07-01T00:00:00Z",
+    "refreshedAt": "2024-01-10T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Delete Platform Token
+
+`DELETE /brands/:slug/tokens/:platform/:platformUserId`
+
+Disconnects a specific platform account from the brand.
+
+<Warning>
+  Posts scheduled to use this account will fail to publish after the token is deleted.
+</Warning>
+
+---
+
+## Move Token to Another Brand
+
+`POST /brands/:slug/tokens/:platform/:platformUserId/move`
+
+Transfer a platform account connection from one brand to another.
+
+<ParamField body="targetBrandSlug" type="string" required>
+  Slug of the destination brand.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "tokenId": "tok_01HXYZ",
+    "newBrandSlug": "new-brand"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Update Platform Account Settings
+
+`PUT /tokens/:tokenId/settings`
+
+Update per-account settings such as posting preferences.
+
+<ParamField body="defaultReplyControl" type="string">
+  Default reply control for Threads posts: `everyone`, `accounts_you_follow`, `mentioned_only`.
+</ParamField>
+
+<ParamField body="autoRepost" type="boolean">
+  Enable automatic reposting for this account.
+</ParamField>

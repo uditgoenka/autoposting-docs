@@ -1,0 +1,405 @@
+---
+title: "TypeScript / JavaScript SDK"
+sidebarTitle: "TypeScript"
+description: "Use the Autoposting.ai REST API from TypeScript or JavaScript with typed fetch patterns, error handling, and full platform coverage."
+---
+
+## Overview
+
+There is no separate npm package to install. The Autoposting.ai API is a standard REST API — use the native `fetch` API (Node 18+, Bun, Deno, browsers) with the patterns documented here. The examples are fully typed with TypeScript.
+
+**Base URL:** `https://api.autoposting.ai`
+
+**Authentication:** Pass your API key in the `x-api-key` header on every request.
+
+---
+
+## Setup
+
+### Create an API client
+
+```typescript
+// api-client.ts
+const BASE_URL = process.env.SOCIAL_API_URL ?? "https://api.autoposting.ai";
+const API_KEY  = process.env.SOCIAL_API_KEY ?? "";
+
+interface ApiResponse<T> {
+  success: boolean;
+  data?: T;
+  error?: string;
+  message?: string;
+}
+
+async function apiRequest<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": API_KEY,
+      ...options.headers,
+    },
+  });
+
+  const body: ApiResponse<T> = await response.json();
+
+  if (!response.ok || !body.success) {
+    throw new Error(body.message ?? body.error ?? `HTTP ${response.status}`);
+  }
+
+  return body.data as T;
+}
+```
+
+<Note>
+  All examples below assume the `apiRequest` helper above is available. Adjust the base URL and error handling to match your application's requirements.
+</Note>
+
+---
+
+## Authentication
+
+### Login and obtain a session token
+
+```typescript
+interface LoginResponse {
+  token: string;
+  user: { id: string; email: string };
+}
+
+const { token } = await apiRequest<LoginResponse>("/auth/login", {
+  method: "POST",
+  body: JSON.stringify({ email: "you@example.com", password: "secret" }),
+});
+```
+
+### Use an API key (server-side)
+
+API keys are org-scoped and the recommended approach for server-side code. Pass them as `x-api-key` — no login required:
+
+```typescript
+// The api-client.ts setup above already handles this.
+// Generate a key in the dashboard or via:
+const { key } = await apiRequest<{ key: string }>("/api-keys", {
+  method: "POST",
+  body: JSON.stringify({ label: "my-server" }),
+});
+```
+
+---
+
+## Brands
+
+### List brands
+
+```typescript
+interface Brand {
+  id: string;
+  slug: string;
+  name: string;
+  createdAt: string;
+}
+
+const brands = await apiRequest<Brand[]>("/brands");
+```
+
+### Create a brand
+
+```typescript
+const brand = await apiRequest<Brand>("/brands", {
+  method: "POST",
+  body: JSON.stringify({ name: "My Brand" }),
+});
+
+console.log(brand.slug); // "my-brand"
+```
+
+### Get a brand
+
+```typescript
+const brand = await apiRequest<Brand>("/brands/my-brand");
+```
+
+### Delete a brand
+
+```typescript
+await apiRequest("/brands/my-brand", { method: "DELETE" });
+```
+
+---
+
+## Posts
+
+### Types
+
+```typescript
+type Platform = "x" | "linkedin" | "youtube" | "instagram" | "threads";
+
+type PostStatus =
+  | "draft" | "scheduled" | "validating" | "validated"
+  | "publishing" | "published" | "partial" | "failed"
+  | "archived" | "render_pending" | "billing_hold";
+
+interface Post {
+  id: string;
+  brandSlug: string;
+  text: string;
+  platforms: Platform[];
+  status: PostStatus;
+  scheduledAt?: string;
+  publishedAt?: string;
+  createdAt: string;
+}
+
+interface CreatePostInput {
+  brandSlug: string;
+  text?: string;
+  platforms: Platform[];
+  mediaUrl?: string;
+  mediaType?: "image" | "video" | "gif";
+  mediaAltText?: string;
+  scheduledAt?: string;
+  // YouTube-specific
+  youtubeTitle?: string;
+  youtubeDescription?: string;
+  youtubeTags?: string[];
+  youtubePrivacy?: "public" | "private" | "unlisted";
+  youtubeMadeForKids?: boolean;
+  // Instagram Reel-specific
+  reelThumbOffsetMs?: number;
+  reelShareToFeed?: boolean;
+  reelCoverUrl?: string;
+  // Threads-specific
+  replyTo?: string;
+  replyControl?: "everyone" | "accounts_you_follow" | "mentioned_only";
+}
+```
+
+### Create a post
+
+```typescript
+const post = await apiRequest<Post>("/posts", {
+  method: "POST",
+  body: JSON.stringify({
+    brandSlug: "my-brand",
+    text: "Announcing our new feature!",
+    platforms: ["x", "linkedin"],
+    mediaUrl: "https://cdn.example.com/feature.jpg",
+    mediaType: "image",
+    mediaAltText: "New feature screenshot",
+  } satisfies CreatePostInput),
+});
+```
+
+### List posts
+
+```typescript
+interface ListPostsResponse {
+  posts: Post[];
+  total: number;
+}
+
+const { posts, total } = await apiRequest<ListPostsResponse>(
+  "/posts?brandSlug=my-brand&status=draft&limit=20&offset=0"
+);
+```
+
+### Get a post
+
+```typescript
+const post = await apiRequest<Post>(`/posts/${postId}`);
+```
+
+### Publish a post
+
+```typescript
+await apiRequest(`/posts/${postId}/publish`, { method: "POST" });
+```
+
+### Schedule a post
+
+```typescript
+await apiRequest(`/posts/${postId}/schedule`, {
+  method: "POST",
+  body: JSON.stringify({ scheduledAt: "2026-06-20T10:00:00Z" }),
+});
+```
+
+### Cancel a schedule
+
+```typescript
+await apiRequest(`/posts/${postId}/schedule`, { method: "DELETE" });
+```
+
+### Retry a failed post
+
+```typescript
+// Retry all failed platforms
+await apiRequest(`/posts/${postId}/retry`, { method: "POST" });
+
+// Retry specific platforms
+await apiRequest(`/posts/${postId}/retry`, {
+  method: "POST",
+  body: JSON.stringify({ platforms: ["instagram"] }),
+});
+```
+
+### Delete a post
+
+```typescript
+await apiRequest(`/posts/${postId}`, { method: "DELETE" });
+```
+
+---
+
+## OAuth Tokens
+
+### Check connection status
+
+```typescript
+interface TokenStatus {
+  platform: Platform;
+  brandSlug: string;
+  connected: boolean;
+  expiresAt?: string;
+}
+
+const statuses = await apiRequest<TokenStatus[]>("/tokens?brandSlug=my-brand");
+```
+
+### Store a token manually
+
+```typescript
+await apiRequest("/tokens", {
+  method: "POST",
+  body: JSON.stringify({
+    brandSlug: "my-brand",
+    platform: "x",
+    accessToken: "AAAAAAAAAAAAAAAAAAAAAMLheAAA...",
+    refreshToken: "AAAAODcyMDM4NAAAAAAAAAAx...",
+  }),
+});
+```
+
+### Revoke a token
+
+```typescript
+await apiRequest(`/tokens/${tokenId}`, { method: "DELETE" });
+```
+
+---
+
+## Error Handling
+
+The API always returns a consistent JSON envelope. Wrap calls in try/catch to handle expected failures:
+
+```typescript
+try {
+  const post = await apiRequest<Post>(`/posts/${postId}/publish`, {
+    method: "POST",
+  });
+} catch (err) {
+  if (err instanceof Error) {
+    // err.message contains the API's human-readable message
+    switch (true) {
+      case err.message.includes("billing_suspended"):
+        console.error("Billing issue — upgrade your plan");
+        break;
+      case err.message.includes("token_expired"):
+        console.error("Platform token expired — reconnect via OAuth");
+        break;
+      default:
+        console.error("Publish failed:", err.message);
+    }
+  }
+}
+```
+
+### HTTP status reference
+
+| Status | Meaning |
+|--------|---------|
+| `400` | Bad request — check required fields |
+| `401` | Unauthorized — invalid or missing API key |
+| `402` | Insufficient credits |
+| `403` | Billing suspended or insufficient permissions |
+| `404` | Resource not found or not owned by your org |
+| `409` | Conflict — missing platform connection or duplicate |
+| `429` | Rate limited — back off and retry |
+| `500` | Internal server error |
+
+---
+
+## Pagination
+
+Endpoints that return lists support `limit` and `offset`:
+
+```typescript
+async function getAllPosts(brandSlug: string): Promise<Post[]> {
+  const limit = 100;
+  let offset = 0;
+  const all: Post[] = [];
+
+  while (true) {
+    const { posts, total } = await apiRequest<ListPostsResponse>(
+      `/posts?brandSlug=${brandSlug}&limit=${limit}&offset=${offset}`
+    );
+    all.push(...posts);
+    offset += posts.length;
+    if (all.length >= total) break;
+  }
+
+  return all;
+}
+```
+
+---
+
+## Complete Example
+
+```typescript
+// publish-post.ts  —  create and publish a post across X and LinkedIn
+import { apiRequest } from "./api-client";
+
+async function publishPost() {
+  // 1. Create the post as a draft
+  const post = await apiRequest<Post>("/posts", {
+    method: "POST",
+    body: JSON.stringify({
+      brandSlug: "my-brand",
+      text: "Just shipped a new feature. Check it out!",
+      platforms: ["x", "linkedin"],
+    }),
+  });
+
+  console.log(`Draft created: ${post.id}`);
+
+  // 2. Publish immediately
+  await apiRequest(`/posts/${post.id}/publish`, { method: "POST" });
+
+  console.log("Published successfully");
+}
+
+publishPost().catch(console.error);
+```
+
+---
+
+## Environment Variables
+
+| Variable | Description |
+|----------|-------------|
+| `SOCIAL_API_URL` | Override the base URL (default: `https://api.autoposting.ai`) |
+| `SOCIAL_API_KEY` | Your org-scoped API key |
+
+```bash
+SOCIAL_API_URL=https://api.autoposting.ai \
+SOCIAL_API_KEY=sk_your_key \
+npx ts-node publish-post.ts
+```
+
+<Tip>
+  For local development, set `SOCIAL_API_URL=http://localhost:3111` to target a local backend instance.
+</Tip>

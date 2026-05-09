@@ -1,0 +1,418 @@
+---
+title: "Authentication"
+sidebarTitle: "Auth"
+description: "Signup, login, logout, social login, profile management, email change, and session management endpoints."
+---
+
+## Endpoints
+
+| Method | Path | Auth Required | Description |
+|--------|------|:---:|-------------|
+| `POST` | `/auth/signup` | No | Create account with email/password |
+| `POST` | `/auth/login` | No | Login with email/password |
+| `POST` | `/auth/logout` | Yes | End current session |
+| `POST` | `/auth/verify-email` | No | Verify email with OTP code |
+| `GET`  | `/auth/verify-email` | No | Verify email via token link |
+| `GET`  | `/verify-email` | No | Alias for token-based verification |
+| `POST` | `/auth/resend-verification` | No | Resend verification email |
+| `POST` | `/auth/forgot-password` | No | Request password reset email |
+| `POST` | `/auth/reset-password` | No | Reset password with token |
+| `POST` | `/auth/change-password` | Yes | Change password |
+| `GET`  | `/auth/social/:provider` | No | Initiate social OAuth |
+| `POST` | `/auth/social/exchange` | No | Exchange OAuth code for session |
+| `POST` | `/auth/social/complete` | Yes | Complete social login / link accounts |
+| `GET`  | `/auth/profile` | Yes | Get current user profile |
+| `PATCH`| `/auth/profile` | Yes | Update user profile |
+| `POST` | `/auth/email-change/initiate` | Yes | Start email change |
+| `POST` | `/auth/email-change/verify-current` | Yes | Verify current email OTP |
+| `POST` | `/auth/email-change/verify-new` | Yes | Verify new email OTP |
+| `GET`  | `/auth/sessions` | Yes | List active sessions |
+| `DELETE` | `/auth/sessions/:id` | Yes | Revoke a specific session |
+| `POST` | `/auth/sessions/revoke-all` | Yes | Revoke all other sessions |
+
+---
+
+## Signup
+
+Create a new user account with email and password.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/auth/signup \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "user@example.com",
+    "password": "SecurePass123!",
+    "name": "Jane Doe"
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/auth/signup', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    email: 'user@example.com',
+    password: 'SecurePass123!',
+    name: 'Jane Doe',
+  }),
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+**Request Body**
+
+<ParamField body="email" type="string" required>
+  User's email address.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Account password.
+</ParamField>
+
+<ParamField body="name" type="string">
+  Display name for the user.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "token": "sess_abc123xyz",
+    "user": {
+      "id": "usr_01HXYZ",
+      "email": "user@example.com",
+      "name": "Jane Doe",
+      "emailVerified": false
+    }
+  }
+}
+```
+</ResponseExample>
+
+<Note>
+  Rate limited to 5 requests per IP per hour.
+</Note>
+
+---
+
+## Login
+
+Authenticate with email and password to receive a session token.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "user@example.com",
+    "password": "SecurePass123!"
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/auth/login', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    email: 'user@example.com',
+    password: 'SecurePass123!',
+  }),
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+**Request Body**
+
+<ParamField body="email" type="string" required>
+  User's email address.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Account password.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "token": "sess_abc123xyz",
+    "user": {
+      "id": "usr_01HXYZ",
+      "email": "user@example.com",
+      "name": "Jane Doe",
+      "emailVerified": true
+    }
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Logout
+
+Invalidate the current session token.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/auth/logout \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+await fetch('https://api.autoposting.ai/auth/logout', {
+  method: 'POST',
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {}
+}
+```
+</ResponseExample>
+
+---
+
+## Email Verification
+
+### Verify with OTP
+
+`POST /auth/verify-email`
+
+<ParamField body="email" type="string" required>
+  Email address to verify.
+</ParamField>
+
+<ParamField body="code" type="string" required>
+  6-digit OTP code sent to the email.
+</ParamField>
+
+### Verify via Token Link
+
+`GET /auth/verify-email?token=<token>` — used by the email verification link sent to users. Also available at `GET /verify-email` for backward compatibility.
+
+### Resend Verification
+
+`POST /auth/resend-verification`
+
+<ParamField body="email" type="string" required>
+  Email address to resend verification to.
+</ParamField>
+
+---
+
+## Password Management
+
+### Forgot Password
+
+`POST /auth/forgot-password`
+
+<ParamField body="email" type="string" required>
+  Email address to send the reset link to.
+</ParamField>
+
+### Reset Password
+
+`POST /auth/reset-password`
+
+<ParamField body="token" type="string" required>
+  Reset token from the email link.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  New password.
+</ParamField>
+
+### Change Password (Authenticated)
+
+`POST /auth/change-password`
+
+<ParamField body="currentPassword" type="string" required>
+  Current account password.
+</ParamField>
+
+<ParamField body="newPassword" type="string" required>
+  New password.
+</ParamField>
+
+---
+
+## Social Login
+
+### Initiate OAuth
+
+`GET /auth/social/:provider`
+
+Redirect the user to this URL to begin the OAuth flow.
+
+| Provider | Description |
+|----------|-------------|
+| `google` | Sign in with Google |
+| `github` | Sign in with GitHub |
+
+### Exchange OAuth Code
+
+`POST /auth/social/exchange`
+
+<ParamField body="provider" type="string" required>
+  OAuth provider: `google` or `github`.
+</ParamField>
+
+<ParamField body="code" type="string" required>
+  Authorization code from the OAuth redirect.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "token": "sess_abc123xyz",
+    "user": {
+      "id": "usr_01HXYZ",
+      "email": "user@example.com",
+      "name": "Jane Doe"
+    }
+  }
+}
+```
+</ResponseExample>
+
+### Complete Social Login
+
+`POST /auth/social/complete` — Link a social account to an existing account. Requires authentication.
+
+---
+
+## Profile
+
+### Get Profile
+
+<CodeGroup>
+```bash cURL
+curl https://api.autoposting.ai/auth/profile \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/auth/profile', {
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "usr_01HXYZ",
+    "email": "user@example.com",
+    "name": "Jane Doe",
+    "avatarUrl": "https://cdn.example.com/avatar.jpg",
+    "emailVerified": true,
+    "createdAt": "2024-01-01T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+### Update Profile
+
+`PATCH /auth/profile`
+
+<ParamField body="name" type="string">
+  Display name.
+</ParamField>
+
+<ParamField body="avatarUrl" type="string">
+  URL to the user's avatar image.
+</ParamField>
+
+---
+
+## Email Change
+
+Email change is a 3-step OTP verification flow.
+
+### Step 1 — Initiate
+
+`POST /auth/email-change/initiate`
+
+Sends an OTP to the **current** email address.
+
+<ParamField body="newEmail" type="string" required>
+  The new email address to change to.
+</ParamField>
+
+### Step 2 — Verify Current Email
+
+`POST /auth/email-change/verify-current`
+
+<ParamField body="code" type="string" required>
+  OTP sent to the current email.
+</ParamField>
+
+### Step 3 — Verify New Email
+
+`POST /auth/email-change/verify-new`
+
+<ParamField body="code" type="string" required>
+  OTP sent to the new email address.
+</ParamField>
+
+---
+
+## Sessions
+
+### List Sessions
+
+<CodeGroup>
+```bash cURL
+curl https://api.autoposting.ai/auth/sessions \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/auth/sessions', {
+  headers: { 'Authorization': 'Bearer sess_abc123xyz' },
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": [
+    {
+      "id": "session_01",
+      "createdAt": "2024-01-01T00:00:00Z",
+      "lastUsedAt": "2024-01-10T12:00:00Z",
+      "userAgent": "Mozilla/5.0 ...",
+      "isCurrent": true
+    }
+  ]
+}
+```
+</ResponseExample>
+
+### Revoke Session
+
+`DELETE /auth/sessions/:id` — Revoke a specific session by its ID.
+
+### Revoke All Other Sessions
+
+`POST /auth/sessions/revoke-all` — Invalidates all sessions except the current one.

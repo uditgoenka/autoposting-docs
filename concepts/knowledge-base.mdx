@@ -1,0 +1,344 @@
+---
+title: "Knowledge Base"
+sidebarTitle: "Knowledge Base"
+description: "Upload documents and URLs to build a knowledge base that grounds AI agents, idea generation, and carousel copy in your own proprietary content."
+icon: "book"
+---
+
+## Overview
+
+A **knowledge base (KB)** is a collection of documents — PDFs, Word files, web pages, or plain text — that Autoposting indexes into a **GraphRAG** pipeline. Once ingested, your KB powers AI agents and idea generation with context drawn from your own research, brand voice, and domain expertise rather than the LLM's general training data.
+
+Each organization can have multiple knowledge bases. One can be designated the **org default**, used automatically when no specific KB is selected.
+
+```
+Upload document / URL
+        │
+        ▼
+  Kreuzberg extracts text
+        │
+        ▼
+  Chunked into segments
+        │
+        ├─► OpenViking generates vector embeddings
+        └─► FalkorDB stores entity relationships (graph)
+                      │
+                      ▼
+            Query at idea generation time:
+            vector similarity + graph traversal
+                      │
+                      ▼
+            Context assembled for LLM prompt
+```
+
+---
+
+## Creating a Knowledge Base
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/kb \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Product Research",
+    "slug": "product-research",
+    "description": "Competitive analysis, customer interviews, and product positioning documents."
+  }'
+```
+
+```typescript TypeScript
+const res = await fetch("https://api.autoposting.ai/kb", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    name: "Product Research",
+    slug: "product-research",
+    description: "Competitive analysis, customer interviews, and product positioning documents.",
+  }),
+});
+const { data } = await res.json();
+// data.kb._id — use this kbId when configuring agents
+```
+</CodeGroup>
+
+### KB fields
+
+| Field | Type | Constraints | Description |
+|-------|------|-------------|-------------|
+| `name` | string | 4–20 chars | Display name |
+| `slug` | string | lowercase, unique per org | URL-safe identifier |
+| `description` | string | 20–500 chars | Purpose and content summary |
+| `isOrgDefault` | boolean | One default per org | Used automatically when no KB is specified |
+
+### KB status
+
+| Status | Description |
+|--------|-------------|
+| `active` | Ready for queries |
+| `building` | Ingestion job running |
+| `error` | Last ingestion failed — check `errorMessage` |
+
+---
+
+## Adding Documents
+
+### Upload a file (PDF, DOCX)
+
+<Steps>
+  <Step title="Request a presigned upload URL">
+    Call `POST /kb/:kbId/docs/upload` with the filename and MIME type. Receive a presigned R2 URL.
+  </Step>
+  <Step title="PUT the file directly to R2">
+    Upload the file bytes directly to the presigned URL. No data passes through the Autoposting backend, keeping uploads fast for large files.
+  </Step>
+  <Step title="Confirm the upload">
+    Call `POST /kb/:kbId/docs/complete` with the storage key. The backend triggers the ingestion pipeline.
+  </Step>
+</Steps>
+
+<CodeGroup>
+```bash Step 1 — get presigned URL
+curl -X POST https://api.autoposting.ai/kb/:kbId/docs/upload \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "filename": "competitive-analysis.pdf", "mimeType": "application/pdf" }'
+```
+
+```typescript TypeScript
+// Step 1 — get presigned URL
+const { data } = await (await fetch(`https://api.autoposting.ai/kb/${kbId}/docs/upload`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+  body: JSON.stringify({ filename: "competitive-analysis.pdf", mimeType: "application/pdf" }),
+})).json();
+
+// Step 2 — upload directly to R2
+await fetch(data.uploadUrl, { method: "PUT", body: fileBuffer });
+
+// Step 3 — confirm
+await fetch(`https://api.autoposting.ai/kb/${kbId}/docs/complete`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+  body: JSON.stringify({ storageKey: data.storageKey }),
+});
+```
+</CodeGroup>
+
+### Ingest a URL
+
+Provide a publicly accessible URL. The backend crawls the page, extracts text content, and ingests it as a document.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/kb/:kbId/docs/ingest-url \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://example.com/research-report",
+    "label": "Q2 Market Research"
+  }'
+```
+
+```typescript TypeScript
+await fetch(`https://api.autoposting.ai/kb/${kbId}/docs/ingest-url`, {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    url: "https://example.com/research-report",
+    label: "Q2 Market Research",
+  }),
+});
+```
+</CodeGroup>
+
+### Supported source types
+
+| Type | Description |
+|------|-------------|
+| `file` | PDF, DOCX, TXT — text extracted by Kreuzberg |
+| `url` | Web page crawled and text extracted |
+| `text` | Raw text pasted directly |
+
+---
+
+## Ingestion Pipeline
+
+Each document goes through a `KbIngestJob` with granular step tracking:
+
+```
+queued → running → completed
+           │
+           ├─► extract   (Kreuzberg text extraction)
+           ├─► chunk     (split into segments)
+           ├─► embed     (OpenViking vector embeddings)
+           └─► graph     (FalkorDB entity relationship indexing)
+```
+
+Poll the job status via `GET /kb/:kbId/docs/:docId/status`. The parent KB's `status` field reflects the aggregate build state.
+
+<Note>
+  Document ingestion is asynchronous. Large PDFs (100+ pages) can take 30–90 seconds to fully index. The KB `status` transitions from `building` back to `active` when all pending jobs complete.
+</Note>
+
+---
+
+## Searching the Knowledge Base
+
+### Semantic search
+
+Find documents and chunks semantically relevant to a query:
+
+<CodeGroup>
+```bash cURL
+curl "https://api.autoposting.ai/kb/:kbId/search?q=competitive+pricing+strategy&limit=10" \
+  -H "Authorization: Bearer <token>"
+```
+
+```typescript TypeScript
+const res = await fetch(
+  `https://api.autoposting.ai/kb/${kbId}/search?q=competitive+pricing+strategy&limit=10`,
+  { headers: { Authorization: `Bearer ${token}` } }
+);
+const { data } = await res.json();
+// data.results = [{ docId, title, snippet, score, chunkIndex }]
+```
+</CodeGroup>
+
+Returns ranked results with document title, relevant text snippet, similarity score, and chunk position.
+
+### Document chunk search
+
+Retrieve individual text chunks from a specific document — useful for debugging what the LLM will see during idea generation:
+
+```bash
+curl "https://api.autoposting.ai/kb/:kbId/docs/:docId/chunks" \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+## Knowledge Graph Visualization
+
+Each KB maintains a **FalkorDB knowledge graph** that maps entity relationships extracted during ingestion. The graph view endpoint returns nodes and edges for rendering as a force-directed graph in the dashboard:
+
+```bash
+curl https://api.autoposting.ai/kb/:kbId/graph \
+  -H "Authorization: Bearer <token>"
+```
+
+Returns `{ nodes: [{ id, label, type }], edges: [{ source, target, relationship }] }`.
+
+The graph is named `kb_{orgId}_{kbId}` in FalkorDB and is rebuilt on `kb_rebuild` ingest jobs.
+
+<Tip>
+  The knowledge graph visualization shows which concepts and entities appear most frequently and how they relate. Use it to verify that your documents were indexed correctly and that key topics are well-represented before running your first agent.
+</Tip>
+
+---
+
+## KB Statistics
+
+Each KB tracks aggregate statistics updated after each ingestion:
+
+| Field | Description |
+|-------|-------------|
+| `docCount` | Number of documents in the KB |
+| `chunkCount` | Number of text chunks indexed |
+| `factCount` | Number of entity facts extracted into the graph |
+| `totalStorageBytes` | Total storage used across all documents |
+
+---
+
+## Managing Documents
+
+### List documents
+
+```bash
+curl https://api.autoposting.ai/kb/:kbId/docs \
+  -H "Authorization: Bearer <token>"
+```
+
+### Delete a document
+
+Deletes the document, its chunks, embeddings, and associated graph nodes. The KB is automatically rebuilt after deletion.
+
+```bash
+curl -X DELETE https://api.autoposting.ai/kb/:kbId/docs/:docId \
+  -H "Authorization: Bearer <token>"
+```
+
+### Delete a knowledge base
+
+Soft-deletes the KB and all its documents. The FalkorDB graph is dropped. Agents referencing this KB must be updated to use a different KB.
+
+```bash
+curl -X DELETE https://api.autoposting.ai/kb/:kbId \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+## Integration with Agents
+
+Connect a KB to an agent via the `kbId` field. The agent uses the KB for grounded idea generation on every run:
+
+```json
+{
+  "name": "Weekly Insights Agent",
+  "kbId": "kb_id",
+  "contentSource": "kb"
+}
+```
+
+Set `contentSource: "both"` to combine KB grounding with real-time news signals. The agent generates ideas anchored to trending topics while remaining aligned with your proprietary knowledge.
+
+---
+
+## Deduplication
+
+Documents are deduplicated by content hash (`contentHash` on the `KbDoc` model). If you upload the same file twice, the second upload is rejected with a `409 Conflict` response, preventing duplicate embeddings from polluting search results.
+
+---
+
+## API Reference
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/kb` | Create a knowledge base |
+| `GET` | `/kb` | List knowledge bases for the org |
+| `GET` | `/kb/:kbId` | Get a single KB with stats |
+| `PATCH` | `/kb/:kbId` | Update KB name or description |
+| `DELETE` | `/kb/:kbId` | Soft-delete a KB |
+| `POST` | `/kb/:kbId/docs/upload` | Get presigned URL for file upload |
+| `POST` | `/kb/:kbId/docs/complete` | Confirm file upload and start ingestion |
+| `POST` | `/kb/:kbId/docs/ingest-url` | Ingest a URL as a document |
+| `GET` | `/kb/:kbId/docs` | List documents in a KB |
+| `DELETE` | `/kb/:kbId/docs/:docId` | Delete a document |
+| `GET` | `/kb/:kbId/search` | Semantic search across KB chunks |
+| `GET` | `/kb/:kbId/graph` | Knowledge graph nodes and edges |
+
+---
+
+## Related Resources
+
+<CardGroup cols={2}>
+  <Card title="AI Agents" icon="robot" href="/concepts/agents">
+    Connect a KB to an agent for grounded, proprietary content generation.
+  </Card>
+  <Card title="Carousels" icon="images" href="/concepts/carousels">
+    Use KB content as the source for AI carousel copy generation.
+  </Card>
+  <Card title="Posts" icon="paper-plane" href="/concepts/posts">
+    Ideas from KB-powered agents become post drafts in the publish pipeline.
+  </Card>
+  <Card title="API Reference" icon="code" href="/api-reference/knowledge-base">
+    Full parameter reference for KB management and document ingestion.
+  </Card>
+</CardGroup>

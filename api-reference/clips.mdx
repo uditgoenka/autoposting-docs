@@ -1,0 +1,532 @@
+---
+title: "Clips"
+sidebarTitle: "Clips"
+description: "Upload, manage, render, and publish video clips. Includes multipart upload, AI candidate generation, and credit billing."
+---
+
+## Endpoints
+
+### Upload
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/clips/upload/init` | Initiate multipart upload |
+| `POST` | `/clips/upload/presign` | Get presigned URL for a part |
+| `POST` | `/clips/upload/complete` | Complete multipart upload |
+| `POST` | `/clips/upload/abort` | Abort multipart upload |
+| `POST` | `/clips/import-url` | Import video from URL |
+
+### Management
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/clips` | List clips (page-based pagination) |
+| `GET` | `/clips/:clipId` | Get a clip |
+| `PUT` | `/clips/:clipId` | Update a clip |
+| `DELETE` | `/clips/:clipId` | Delete a clip |
+| `POST` | `/clips/:clipId/regenerate` | Regenerate AI candidates |
+| `POST` | `/clips/:clipId/specific-moments` | Generate clips for specific moments |
+| `POST` | `/clips/:clipId/generate-caption` | Generate caption for a clip |
+
+### Rendering
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/clips/:clipId/render` | Submit a render job |
+| `GET` | `/clips/:clipId/download` | Download rendered clip |
+| `POST` | `/clips/:clipId/retry` | Retry failed download |
+| `POST` | `/clips/:clipId/publish` | Publish clip to platforms |
+| `POST` | `/clips/:clipId/create-draft` | Create a post draft from clip |
+| `POST` | `/clips/:clipId/jobs/:jobId/retry` | Retry a specific render job |
+
+### Jobs & Billing
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/clips/:clipId/jobs` | Get job status for a clip |
+| `GET` | `/clips/jobs` | List all clip jobs |
+| `POST` | `/clips/billing/check` | Check credit availability before render |
+| `POST` | `/clips/estimate-cost` | Estimate credit cost for a render |
+
+---
+
+## Upload Flow
+
+Clips use a 3-step multipart upload process for large files.
+
+### Step 1 — Initiate Upload
+
+`POST /clips/upload/init`
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/clips/upload/init \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "fileName": "my-podcast.mp4",
+    "fileSize": 524288000,
+    "mimeType": "video/mp4",
+    "brandSlug": "acme-corp"
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/clips/upload/init', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer sess_abc123xyz',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    fileName: 'my-podcast.mp4',
+    fileSize: 524288000,
+    mimeType: 'video/mp4',
+    brandSlug: 'acme-corp',
+  }),
+});
+const data = await response.json();
+// data.data.uploadId and data.data.clipId
+```
+</CodeGroup>
+
+<ParamField body="fileName" type="string" required>
+  Original filename of the video.
+</ParamField>
+
+<ParamField body="fileSize" type="number" required>
+  File size in bytes.
+</ParamField>
+
+<ParamField body="mimeType" type="string" required>
+  MIME type of the video (e.g., `video/mp4`).
+</ParamField>
+
+<ParamField body="brandSlug" type="string" required>
+  Slug of the brand this clip belongs to.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "clipId": "clip_01HXYZ",
+    "uploadId": "upload_abc123",
+    "partSize": 10485760
+  }
+}
+```
+</ResponseExample>
+
+### Step 2 — Get Presigned URLs
+
+`POST /clips/upload/presign`
+
+Call this for each part of the multipart upload.
+
+<ParamField body="clipId" type="string" required>
+  Clip ID from the init step.
+</ParamField>
+
+<ParamField body="uploadId" type="string" required>
+  Upload ID from the init step.
+</ParamField>
+
+<ParamField body="partNumber" type="number" required>
+  Part number (1-indexed).
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "presignedUrl": "https://s3.amazonaws.com/bucket/...",
+    "partNumber": 1
+  }
+}
+```
+</ResponseExample>
+
+### Step 3 — Complete Upload
+
+`POST /clips/upload/complete`
+
+<ParamField body="clipId" type="string" required>
+  Clip ID from the init step.
+</ParamField>
+
+<ParamField body="uploadId" type="string" required>
+  Upload ID from the init step.
+</ParamField>
+
+<ParamField body="parts" type="object[]" required>
+  Array of completed parts with their ETags.
+
+  ```json
+  [
+    { "partNumber": 1, "eTag": "abc123" },
+    { "partNumber": 2, "eTag": "def456" }
+  ]
+  ```
+</ParamField>
+
+### Abort Upload
+
+`POST /clips/upload/abort`
+
+Cancel an in-progress multipart upload to free resources.
+
+<ParamField body="clipId" type="string" required>
+  Clip ID.
+</ParamField>
+
+<ParamField body="uploadId" type="string" required>
+  Upload ID.
+</ParamField>
+
+---
+
+## Import from URL
+
+`POST /clips/import-url`
+
+Import a video directly from a public URL (e.g., YouTube, Loom, direct video link).
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/clips/import-url \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "brandSlug": "acme-corp"
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/clips/import-url', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer sess_abc123xyz',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    brandSlug: 'acme-corp',
+  }),
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ParamField body="url" type="string" required>
+  Public URL of the video to import.
+</ParamField>
+
+<ParamField body="brandSlug" type="string" required>
+  Slug of the brand this clip belongs to.
+</ParamField>
+
+---
+
+## List Clips
+
+Uses **page-based** pagination (not offset-based).
+
+<CodeGroup>
+```bash cURL
+curl "https://api.autoposting.ai/clips?brandSlug=acme-corp&page=1&limit=20" \
+  -H "Authorization: Bearer sess_abc123xyz"
+```
+
+```typescript TypeScript
+const response = await fetch(
+  'https://api.autoposting.ai/clips?brandSlug=acme-corp&page=1&limit=20',
+  { headers: { 'Authorization': 'Bearer sess_abc123xyz' } }
+);
+const data = await response.json();
+```
+</CodeGroup>
+
+<ParamField query="brandSlug" type="string">
+  Filter clips by brand.
+</ParamField>
+
+<ParamField query="page" type="number">
+  Page number (1-indexed). Default: `1`.
+</ParamField>
+
+<ParamField query="limit" type="number">
+  Items per page. Default: `20`, max: `50`.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "clips": [
+      {
+        "id": "clip_01HXYZ",
+        "brandSlug": "acme-corp",
+        "fileName": "my-podcast.mp4",
+        "status": "ready",
+        "duration": 3600,
+        "createdAt": "2024-01-01T00:00:00Z"
+      }
+    ],
+    "total": 1,
+    "page": 1,
+    "limit": 20
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Get Clip
+
+`GET /clips/:clipId`
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "id": "clip_01HXYZ",
+    "brandSlug": "acme-corp",
+    "fileName": "my-podcast.mp4",
+    "status": "ready",
+    "duration": 3600,
+    "fileSize": 524288000,
+    "transcription": { "status": "completed" },
+    "candidates": [
+      {
+        "id": "cand_01",
+        "startMs": 120000,
+        "endMs": 180000,
+        "title": "Key insight on growth",
+        "score": 92
+      }
+    ],
+    "createdAt": "2024-01-01T00:00:00Z"
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Regenerate AI Candidates
+
+`POST /clips/:clipId/regenerate`
+
+Re-runs AI analysis to generate new clip candidates from the source video.
+
+<Note>
+  This operation consumes credits. Use `/clips/billing/check` first to verify availability.
+</Note>
+
+---
+
+## Generate Clips for Specific Moments
+
+`POST /clips/:clipId/specific-moments`
+
+<ParamField body="moments" type="object[]" required>
+  Array of timestamp ranges to generate clips for.
+
+  ```json
+  [
+    { "startMs": 60000, "endMs": 120000, "label": "Opening hook" }
+  ]
+  ```
+</ParamField>
+
+---
+
+## Generate Caption
+
+`POST /clips/:clipId/generate-caption`
+
+Generates a caption for a clip candidate using AI.
+
+<ParamField body="candidateId" type="string" required>
+  ID of the candidate clip to caption.
+</ParamField>
+
+---
+
+## Submit Render Job
+
+`POST /clips/:clipId/render`
+
+Submit a clip candidate for rendering with styling options.
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.autoposting.ai/clips/clip_01HXYZ/render \
+  -H "Authorization: Bearer sess_abc123xyz" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "candidateId": "cand_01",
+    "template": "default",
+    "captions": true
+  }'
+```
+
+```typescript TypeScript
+const response = await fetch('https://api.autoposting.ai/clips/clip_01HXYZ/render', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer sess_abc123xyz',
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    candidateId: 'cand_01',
+    template: 'default',
+    captions: true,
+  }),
+});
+const data = await response.json();
+```
+</CodeGroup>
+
+<ParamField body="candidateId" type="string" required>
+  ID of the candidate clip to render.
+</ParamField>
+
+<ParamField body="template" type="string">
+  Render template / style to apply.
+</ParamField>
+
+<ParamField body="captions" type="boolean">
+  Whether to burn captions into the video. Default: `false`.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "jobId": "job_01HXYZ",
+    "status": "queued",
+    "estimatedDurationSec": 120
+  }
+}
+```
+</ResponseExample>
+
+---
+
+## Check Job Status
+
+### For a Specific Clip
+
+`GET /clips/:clipId/jobs`
+
+### All Jobs
+
+`GET /clips/jobs`
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": [
+    {
+      "id": "job_01HXYZ",
+      "clipId": "clip_01HXYZ",
+      "status": "completed",
+      "outputUrl": "https://cdn.autoposting.ai/renders/job_01HXYZ.mp4",
+      "createdAt": "2024-01-01T00:00:00Z",
+      "completedAt": "2024-01-01T00:02:00Z"
+    }
+  ]
+}
+```
+</ResponseExample>
+
+---
+
+## Download Rendered Clip
+
+`GET /clips/:clipId/download`
+
+Returns a signed download URL for the rendered clip.
+
+---
+
+## Publish Clip
+
+`POST /clips/:clipId/publish`
+
+Publish a rendered clip directly to connected platforms.
+
+<ParamField body="jobId" type="string" required>
+  Render job ID to publish from.
+</ParamField>
+
+<ParamField body="platforms" type="string[]" required>
+  Target platforms: `x`, `linkedin`, `instagram`, `threads`, `youtube`.
+</ParamField>
+
+<ParamField body="caption" type="string">
+  Caption text for the published clip.
+</ParamField>
+
+---
+
+## Create Post Draft from Clip
+
+`POST /clips/:clipId/create-draft`
+
+Creates a post draft pre-populated with the clip media and generated caption.
+
+<ParamField body="jobId" type="string" required>
+  Render job ID.
+</ParamField>
+
+<ParamField body="brandSlug" type="string" required>
+  Brand to create the draft for.
+</ParamField>
+
+---
+
+## Credit Estimation
+
+### Check Credit Availability
+
+`POST /clips/billing/check`
+
+<ParamField body="clipId" type="string" required>
+  Clip ID to check credits for.
+</ParamField>
+
+<ParamField body="candidateId" type="string" required>
+  Candidate clip ID.
+</ParamField>
+
+### Estimate Cost
+
+`POST /clips/estimate-cost`
+
+<ParamField body="durationMs" type="number" required>
+  Clip duration in milliseconds.
+</ParamField>
+
+<ResponseExample>
+```json Success
+{
+  "success": true,
+  "data": {
+    "estimatedCredits": 5,
+    "availableCredits": 100,
+    "sufficient": true
+  }
+}
+```
+</ResponseExample>

@@ -1,0 +1,205 @@
+---
+title: "Platforms"
+sidebarTitle: "Platforms"
+description: "Supported social media platforms, their capabilities, OAuth connection flows, and token lifecycle management."
+icon: "link"
+---
+
+## Overview
+
+Autoposting publishes natively to five social networks: **X (Twitter)**, **LinkedIn**, **Instagram**, **Threads**, and **YouTube**. Each platform has its own OAuth flow, content constraints, and error handling. Platform accounts are connected at the brand level — one brand can have multiple accounts on the same platform.
+
+---
+
+## Platform Matrix
+
+| Platform | Text | Images | Video | GIF | Polls | Repost/Quote | Auth Protocol |
+|----------|------|--------|-------|-----|-------|--------------|---------------|
+| X (Twitter) | Yes | Up to 4 | Yes | Yes | Yes | Repost + Quote | OAuth 2.0 PKCE + OAuth 1.0a |
+| LinkedIn | Yes | Yes | No | No | No | No | OAuth 2.0 |
+| Instagram | Yes | Yes (carousel) | Reels | No | No | No | Business Login |
+| Threads | Yes | Yes | No | No | No | No | Graph API |
+| YouTube | Title + desc | No | Required | No | No | No | OAuth 2.0 |
+
+<Info>
+  LinkedIn uses separate OAuth app credentials for **personal profiles** vs **company/organization pages**. Both account types can be connected to the same brand.
+</Info>
+
+---
+
+## X (Twitter)
+
+- **Auth:** OAuth 2.0 PKCE for the user authorization flow; OAuth 1.0a for the media upload API (Twitter's v1.1 media endpoint does not support OAuth 2.0).
+- **Text limit:** 280 characters (standard), 25,000 characters (X Premium / verified).
+- **Media:** Up to 4 images, 1 GIF, or 1 video per tweet. Images must be JPEG, PNG, or WebP under 5 MB. Videos up to 512 MB.
+- **Threads:** Supported — chain multiple tweets as a thread via the `thread` array in the post body.
+- **Polls:** Pass a `poll` object with `options` (2–4 strings) and `durationMinutes` (5–10080).
+- **Repost:** Auto-repost on a configurable schedule (1–6 reposts, minimum 8-hour interval).
+- **Premium detection:** The `isPremium` field on the token indicates whether the connected account has X Premium (longer posts, extended media).
+
+---
+
+## LinkedIn
+
+- **Auth:** OAuth 2.0. Separate app credentials for personal (`LINKEDIN_PERSONAL_CLIENT_ID`) and organization pages (`LINKEDIN_PAGE_CLIENT_ID`).
+- **Text limit:** 3,000 characters for personal posts; 700 characters for organization pages.
+- **Media:** Up to 20 images per carousel post. No native video publishing via API (video requires separate upload flow).
+- **Account types:** `personal` or `organization` — reflected in `platformAccountType` on the token.
+- **No repost:** LinkedIn's API does not support programmatic resharing.
+
+---
+
+## Instagram
+
+- **Auth:** Instagram Business Login (Meta's Facebook Login for Business). Requires an Instagram **Business** or **Creator** account linked to a Facebook Page.
+- **Feed posts:** Single image or up to 10-image carousel.
+- **Reels:** Video posts with optional thumbnail offset, cover image, feed sharing, and up to 3 collaborators.
+- **Redirect URIs:** Must be HTTPS. Local development requires `next dev --experimental-https` or a tunnel.
+- **Carousel limit:** Up to 10 media items per carousel post.
+- **No DMs or Stories:** Publishing API does not support Stories or Direct Messages.
+
+---
+
+## Threads
+
+- **Auth:** Threads Graph API (separate from Instagram even for the same Meta account).
+- **Text limit:** 500 characters.
+- **Media:** Up to 10 images per post.
+- **Reply control:** `everyone`, `accounts_you_follow`, or `mentioned_only` — set via `threadsOptions.replyControl`.
+- **Reply to:** Chain a post as a reply to an existing Threads post ID via `threadsOptions.replyToId`.
+
+---
+
+## YouTube
+
+- **Auth:** Google OAuth 2.0 (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`).
+- **Video required:** Every YouTube post must have exactly one video attachment.
+- **Metadata:** `title` (required, max 100 chars), `description` (max 5,000 chars), `tags[]`, `privacyStatus` (`public`/`private`/`unlisted`), `madeForKids`, `categoryId`.
+- **No images:** YouTube posts via API are video-only.
+
+---
+
+## OAuth Connection Flow
+
+<Steps>
+  <Step title="Initiate OAuth">
+    The frontend calls `GET /auth/social/:provider` with the brand ID as a query parameter. The backend generates a PKCE code verifier, stores state, and redirects the user to the platform's authorization URL.
+  </Step>
+  <Step title="User grants permission">
+    The user approves the requested scopes on the platform's own login page. The platform redirects back to Autoposting's callback URL with a `code` and `state` parameter.
+  </Step>
+  <Step title="Token exchange">
+    The backend exchanges the authorization code for access and refresh tokens. For X, both OAuth 2.0 (user auth) and OAuth 1.0a (media API) credentials are retrieved.
+  </Step>
+  <Step title="User info fetch">
+    `fetch-platform-user-info.ts` immediately retrieves the connected account's profile — username, display name, profile image, and premium status — and stores it on the `Token` record.
+  </Step>
+  <Step title="Token encrypted and stored">
+    All tokens are encrypted with AES-256-GCM before being written to MongoDB. The plaintext token never touches the database.
+  </Step>
+</Steps>
+
+---
+
+## Token Refresh Lifecycle
+
+OAuth tokens expire. Autoposting refreshes them automatically before expiry.
+
+| Platform | Refresh Method | Trigger |
+|----------|---------------|---------|
+| X | Client credentials + `refresh_token` | 10 min before expiry |
+| LinkedIn | Client credentials + `refresh_token` | 10 min before expiry |
+| YouTube | Client credentials + `refresh_token` | 10 min before expiry |
+| Instagram | Long-lived token exchange | 10 min before expiry |
+| Threads | Long-lived token exchange | 10 min before expiry |
+
+Token refresh is handled by `token-refresh.ts`. Tokens are decrypted in memory for the refresh API call, then re-encrypted before being written back.
+
+If a refresh fails (revoked access, changed password, permission change), the `refreshFailedAt` field is set on the token and the `refreshError` stores the last error. A `check-scheduled-token-health` cron runs daily at 8 AM UTC to fail any posts whose platform tokens have died overnight.
+
+<Warning>
+  When a token refresh fails, connected posts will fail at the `validating` stage. You will receive a platform-auth-error notification. Reconnect the account from **Brand Settings → Connected Accounts** to clear the error.
+</Warning>
+
+---
+
+## Platform-Specific Formatting Rules
+
+### Character limits (approximate)
+
+| Platform | Limit | Notes |
+|----------|-------|-------|
+| X | 280 chars | 25,000 with X Premium |
+| LinkedIn | 3,000 chars | 700 for org pages |
+| Instagram | 2,200 chars | Caption, not enforced at API level |
+| Threads | 500 chars | Hard API limit |
+| YouTube | 5,000 chars | Description field |
+
+### Hashtag conventions
+
+- **X:** Up to 2 hashtags recommended; more reduces reach algorithmically.
+- **LinkedIn:** 3–5 relevant hashtags placed at the end of the post.
+- **Instagram:** Up to 30 hashtags; place in the caption or first comment.
+- **Threads:** Hashtags work but are less prominent than on other platforms.
+- **YouTube:** Hashtags in description appear above the title (first 3 only).
+
+---
+
+## Error Handling
+
+All platform adapters throw typed errors from `platform-errors.ts` instead of generic exceptions.
+
+### PlatformAuthError
+
+Thrown when OAuth tokens are expired, revoked, or invalid. Autoposting:
+1. Attempts an automatic token refresh.
+2. If refresh succeeds, retries the publish operation.
+3. If refresh fails, marks the post `failed` with a `PlatformAuthError` reason and sends a token-expiry-warning notification.
+
+### PlatformRateLimitError
+
+Thrown when a platform returns HTTP 429 or an equivalent rate-limit response. Contains a `retryAfter` timestamp. The publishing queue backs off and retries after the specified delay rather than immediately failing the post.
+
+```typescript
+// Example error structure
+{
+  type: "PlatformRateLimitError",
+  platform: "x",
+  retryAfter: "2025-06-15T14:05:30Z",
+  message: "X rate limit exceeded — retry after 5 minutes"
+}
+```
+
+---
+
+## Platform User Info
+
+After connecting an account, the following profile data is stored on the `Token` record:
+
+| Field | Description |
+|-------|-------------|
+| `platformUserId` | Platform-native account ID |
+| `platformUsername` | Display handle (e.g., `@handle`) |
+| `profileImageUrl` | Avatar URL |
+| `isPremium` | X Premium / verified creator status |
+| `platformAccountType` | `personal` or `organization` |
+| `scopes` | Granted OAuth permission scopes |
+
+---
+
+## Related Resources
+
+<CardGroup cols={2}>
+  <Card title="Brands" icon="building" href="/concepts/brands">
+    Platform accounts are connected at the brand level.
+  </Card>
+  <Card title="Posts" icon="paper-plane" href="/concepts/posts">
+    Platform-specific post options and multi-platform fan-out.
+  </Card>
+  <Card title="Clips" icon="scissors" href="/concepts/clips">
+    Publish rendered video clips to YouTube, Instagram Reels, and more.
+  </Card>
+  <Card title="API Reference" icon="code" href="/api-reference/platforms">
+    OAuth initiation, token management, and platform-specific endpoints.
+  </Card>
+</CardGroup>
